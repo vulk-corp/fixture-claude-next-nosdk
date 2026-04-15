@@ -40,3 +40,7 @@ utilisateurs-mockup.html
 
 # Vercel
 .vercel
+
+# Supabase CLI (state local au lien du projet)
+supabase/.temp/
+supabase/.branches/
