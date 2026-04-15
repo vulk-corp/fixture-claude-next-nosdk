@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { createClient } from "@/lib/supabase/client";
 
 export default function LoginPage() {
@@ -11,8 +11,6 @@ export default function LoginPage() {
 
   const supabase = createClient();
 
-<<<<<<< Updated upstream
-=======
   // Détecte les flux d'auth qui arrivent avec un token dans le hash :
   //   - invite    : première connexion après invitation → set-password
   //   - recovery  : reset mot de passe → set-password
@@ -37,7 +35,6 @@ export default function LoginPage() {
     });
   }, []);
 
->>>>>>> Stashed changes
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
