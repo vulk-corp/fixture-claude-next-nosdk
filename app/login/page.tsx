@@ -11,6 +11,33 @@ export default function LoginPage() {
 
   const supabase = createClient();
 
+<<<<<<< Updated upstream
+=======
+  // Détecte les flux d'auth qui arrivent avec un token dans le hash :
+  //   - invite    : première connexion après invitation → set-password
+  //   - recovery  : reset mot de passe → set-password
+  //   - signup    : confirmation d'email → dashboard
+  //   - magiclink : connexion sans mot de passe → dashboard
+  // Supabase envoie ces tokens dans le hash (#access_token=...&type=X),
+  // invisible côté serveur, donc on les gère ici côté client.
+  useEffect(() => {
+    const hash = window.location.hash;
+    if (!hash.includes("access_token")) return;
+
+    const params = new URLSearchParams(hash.slice(1));
+    const type = params.get("type");
+
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (!session) return;
+      if (type === "invite" || type === "recovery") {
+        window.location.href = "/set-password";
+      } else {
+        window.location.href = "/dashboard";
+      }
+    });
+  }, []);
+
+>>>>>>> Stashed changes
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
