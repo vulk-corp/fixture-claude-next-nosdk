@@ -1,0 +1,127 @@
+import { redirect } from "next/navigation";
+import { createClient } from "@/lib/supabase/server";
+import { Store, CheckCircle2, AlertTriangle, Star } from "lucide-react";
+import { getSeedMagasins } from "@/lib/data/magasins-mock";
+import MagasinsClient from "@/components/magasins/MagasinsClient";
+
+export const dynamic = "force-dynamic";
+
+export default async function GererMagasinsPage() {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
+
+  // NOTE: les magasins ne sont pas encore en base. On seed côté serveur
+  // avec les constantes de calculations.ts pour rester cohérent.
+  const magasins = getSeedMagasins();
+
+  const total = magasins.length;
+  const nbGroupement = magasins.filter((m) => m.appartenance === "groupement").length;
+  const nbDataOk = magasins.filter((m) => m.dataStatus === "ok").length;
+  const nbDataProblem = magasins.filter((m) => m.dataStatus !== "ok").length;
+
+  return (
+    <div>
+      {/* Header */}
+      <div className="flex items-center justify-between mb-6">
+        <h1 className="text-2xl font-bold tracking-tight text-text-primary">
+          Gestion des magasins
+        </h1>
+      </div>
+
+      {/* KPI Cards */}
+      <div className="grid grid-cols-4 gap-3.5 mb-5">
+        <KpiCard
+          label="Total magasins"
+          value={total}
+          accent="brand"
+          icon={<Store className="w-[18px] h-[18px]" />}
+        />
+        <KpiCard
+          label="Mon groupement"
+          value={nbGroupement}
+          accent="info"
+          icon={<Star className="w-[18px] h-[18px]" />}
+        />
+        <KpiCard
+          label="Données OK"
+          value={nbDataOk}
+          accent="success"
+          icon={<CheckCircle2 className="w-[18px] h-[18px]" />}
+        />
+        <KpiCard
+          label="À raccorder / en retard"
+          value={nbDataProblem}
+          accent="warning"
+          icon={<AlertTriangle className="w-[18px] h-[18px]" />}
+        />
+      </div>
+
+      <MagasinsClient initialMagasins={magasins} />
+    </div>
+  );
+}
+
+// ─── KPI Card (local) ────────────────────────────────────────────
+type Accent = "brand" | "info" | "success" | "warning";
+
+const ACCENT_STYLES: Record<Accent, { barBg: string; valueText: string; iconBg: string; iconText: string }> = {
+  brand: {
+    barBg: "bg-brand",
+    valueText: "text-brand",
+    iconBg: "bg-brand/10",
+    iconText: "text-brand",
+  },
+  info: {
+    barBg: "bg-info",
+    valueText: "text-info",
+    iconBg: "bg-info/10",
+    iconText: "text-info",
+  },
+  success: {
+    barBg: "bg-success",
+    valueText: "text-success",
+    iconBg: "bg-success/10",
+    iconText: "text-success",
+  },
+  warning: {
+    barBg: "bg-warning",
+    valueText: "text-warning",
+    iconBg: "bg-warning/10",
+    iconText: "text-warning",
+  },
+};
+
+function KpiCard({
+  label,
+  value,
+  accent,
+  icon,
+}: {
+  label: string;
+  value: number;
+  accent: Accent;
+  icon: React.ReactNode;
+}) {
+  const s = ACCENT_STYLES[accent];
+  return (
+    <div className="bg-surface border border-border rounded-xl px-6 py-5 relative overflow-hidden">
+      <div className={`absolute left-0 inset-y-0 w-1 rounded-l-xl ${s.barBg}`} />
+      <div className="flex items-center justify-between mb-3.5">
+        <span className="text-[11px] font-semibold text-text-muted uppercase tracking-[0.07em]">
+          {label}
+        </span>
+      </div>
+      <div className="flex items-end justify-between">
+        <span className={`text-5xl font-bold tracking-tight ${s.valueText} leading-none`}>
+          {value}
+        </span>
+        <div className={`w-9 h-9 rounded-[10px] ${s.iconBg} ${s.iconText} flex items-center justify-center mb-1`}>
+          {icon}
+        </div>
+      </div>
+    </div>
+  );
+}

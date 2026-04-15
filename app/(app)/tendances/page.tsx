@@ -1,0 +1,30 @@
+import { Suspense } from "react";
+import { computeCombinedTendances, getWeeks2026, formatDateRange } from "@/lib/data/tendancesCalculations";
+import TendancesView from "@/components/tendances/TendancesView";
+
+interface PageProps {
+  searchParams: Promise<{ semaine?: string }>;
+}
+
+export default async function TendancesPage({ searchParams }: PageProps) {
+  const params = await searchParams;
+  const weeks = getWeeks2026();
+  const latestWeek = weeks[weeks.length - 1];
+  const semaine = params.semaine ? parseInt(params.semaine, 10) : latestWeek;
+  const week = weeks.includes(semaine) ? semaine : latestWeek;
+
+  const data = computeCombinedTendances(week);
+  const dateRange = data.dateDebut
+    ? formatDateRange(data.dateDebut, week)
+    : `Semaine ${week}`;
+
+  return (
+    <Suspense fallback={<div className="flex-1 flex items-center justify-center text-text-dim">Chargement…</div>}>
+      <TendancesView
+        data={data}
+        weeks={weeks}
+        dateRange={dateRange}
+      />
+    </Suspense>
+  );
+}
