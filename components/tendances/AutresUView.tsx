@@ -215,7 +215,7 @@ export default function AutresUView({ data: initialData, weeks, dateRange }: Pro
       const q = search.trim().toLowerCase();
       result = result.filter((a) =>
         (a.magasin ?? '').toLowerCase().includes(q) ||
-        (a.famille ?? '').toLowerCase().includes(q) ||
+        (a.famille_caisse ?? '').toLowerCase().includes(q) ||
         (a.secteur ?? '').toLowerCase().includes(q)
       );
     }
