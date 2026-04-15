@@ -11,9 +11,13 @@ export default function LoginPage() {
 
   const supabase = createClient();
 
-  // Détecte le flux "recovery" (réinitialisation mot de passe via email)
-  // Supabase envoie le token dans le hash (#access_token=...&type=recovery)
-  // invisible côté serveur → on le gère ici côté client
+  // Détecte les flux d'auth qui arrivent avec un token dans le hash :
+  //   - invite    : première connexion après invitation → set-password
+  //   - recovery  : reset mot de passe → set-password
+  //   - signup    : confirmation d'email → dashboard
+  //   - magiclink : connexion sans mot de passe → dashboard
+  // Supabase envoie ces tokens dans le hash (#access_token=...&type=X),
+  // invisible côté serveur, donc on les gère ici côté client.
   useEffect(() => {
     const hash = window.location.hash;
     if (!hash.includes("access_token")) return;
@@ -23,7 +27,7 @@ export default function LoginPage() {
 
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (!session) return;
-      if (type === "recovery") {
+      if (type === "invite" || type === "recovery") {
         window.location.href = "/set-password";
       } else {
         window.location.href = "/dashboard";
