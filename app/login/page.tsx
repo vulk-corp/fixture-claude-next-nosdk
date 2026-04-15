@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { createClient } from "@/lib/supabase/client";
 
 export default function LoginPage() {
@@ -10,6 +10,26 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
 
   const supabase = createClient();
+
+  // Détecte le flux "recovery" (réinitialisation mot de passe via email)
+  // Supabase envoie le token dans le hash (#access_token=...&type=recovery)
+  // invisible côté serveur → on le gère ici côté client
+  useEffect(() => {
+    const hash = window.location.hash;
+    if (!hash.includes("access_token")) return;
+
+    const params = new URLSearchParams(hash.slice(1));
+    const type = params.get("type");
+
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (!session) return;
+      if (type === "recovery") {
+        window.location.href = "/set-password";
+      } else {
+        window.location.href = "/dashboard";
+      }
+    });
+  }, []);
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
