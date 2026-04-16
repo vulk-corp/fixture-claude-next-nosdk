@@ -1,8 +1,4 @@
 import type { CaRow, DashboardData, MagasinEntry, Quadrant, KpiCounts, SparkBar } from './types';
-import caDataJson from './ca_data.json';
-
-// ─── Load raw data (module-level cache) ──────────────────────────────────────
-const rawData = caDataJson as unknown as CaRow[];
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 export const MAGASINS_SAGEAU = [
@@ -17,47 +13,7 @@ export const MAGASINS_EXTERNES_DEFAULT = [
   'U EXPRESS UTILE LA ROCHELLE',
 ];
 
-// ─── Pre-computed filtered datasets ──────────────────────────────────────────
-const rawDataSageau = rawData.filter((r) => MAGASINS_SAGEAU.includes(r.magasin));
-const rawDataFamilleSageau = rawData.filter(
-  (r) => MAGASINS_SAGEAU.includes(r.magasin) && r.famille_caisse !== null
-);
-
-// groupement_hebdo : CA Sageau total par semaine/année
-function buildGroupementHebdo() {
-  const map: Record<string, { annee: number; semaine: number; date_debut: string; ca: number }> = {};
-  rawDataSageau.forEach((r) => {
-    const k = `${r.annee}-${r.semaine}`;
-    if (!map[k]) map[k] = { annee: r.annee, semaine: r.semaine, date_debut: r.date_debut, ca: 0 };
-    map[k].ca += r.ca;
-  });
-  return Object.values(map);
-}
-
-// magasins_hebdo : CA Sageau par magasin/semaine/année
-function buildMagasinsHebdo() {
-  const map: Record<string, { annee: number; semaine: number; date_debut: string; magasin: string; ca: number }> = {};
-  rawDataSageau.forEach((r) => {
-    const k = `${r.annee}-${r.semaine}-${r.magasin}`;
-    if (!map[k]) map[k] = { annee: r.annee, semaine: r.semaine, date_debut: r.date_debut, magasin: r.magasin, ca: 0 };
-    map[k].ca += r.ca;
-  });
-  return Object.values(map);
-}
-
-const groupementHebdo = buildGroupementHebdo();
-const magasinsHebdo = buildMagasinsHebdo();
-
-// ─── Helpers ─────────────────────────────────────────────────────────────────
-export function getWeeks2026(): number[] {
-  return [...new Set(rawData.filter((r) => r.annee === 2026).map((r) => r.semaine))].sort((a, b) => a - b);
-}
-
-export function getLatestWeek(): number {
-  const weeks = getWeeks2026();
-  return weeks[weeks.length - 1];
-}
-
+// ─── Helpers formatage (purs, sans données) ───────────────────────────────────
 /** Format number as "4,82 M€" or "712 K€" */
 export function fmtK(n: number): string {
   if (Math.abs(n) >= 1_000_000) return (n / 1_000_000).toFixed(2).replace('.', ',') + ' M€';
@@ -70,7 +26,39 @@ export function fmtPct(n: number): string {
   return (n >= 0 ? '+' : '') + (n * 100).toFixed(1).replace('.', ',') + '%';
 }
 
-// ─── Quadrant classification ──────────────────────────────────────────────────
+// ─── Date formatting ─────────────────────────────────────────────────────────
+export function formatDateRange(dateDebut: string, semaine: number): string {
+  void semaine;
+  const start = new Date(dateDebut);
+  const end = new Date(dateDebut);
+  end.setDate(end.getDate() + 6);
+  const fmt = (d: Date) => d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
+  const year = start.getFullYear();
+  return `${fmt(start)} – ${fmt(end)} ${year}`;
+}
+
+// ─── Helpers internes (reçoivent les données en param) ───────────────────────
+
+function buildGroupementHebdo(rawDataSageau: CaRow[]) {
+  const map: Record<string, { annee: number; semaine: number; date_debut: string; ca: number }> = {};
+  rawDataSageau.forEach((r) => {
+    const k = `${r.annee}-${r.semaine}`;
+    if (!map[k]) map[k] = { annee: r.annee, semaine: r.semaine, date_debut: r.date_debut, ca: 0 };
+    map[k].ca += r.ca;
+  });
+  return Object.values(map);
+}
+
+function buildMagasinsHebdo(rawDataSageau: CaRow[]) {
+  const map: Record<string, { annee: number; semaine: number; date_debut: string; magasin: string; ca: number }> = {};
+  rawDataSageau.forEach((r) => {
+    const k = `${r.annee}-${r.semaine}-${r.magasin}`;
+    if (!map[k]) map[k] = { annee: r.annee, semaine: r.semaine, date_debut: r.date_debut, magasin: r.magasin, ca: 0 };
+    map[k].ca += r.ca;
+  });
+  return Object.values(map);
+}
+
 function classifyQuadrant(evolMag: number, evolGrp: number): Quadrant {
   if (evolMag > 0 && evolMag > evolGrp) return 'q1';
   if (evolMag > 0 && evolMag <= evolGrp) return 'q2';
@@ -78,9 +66,17 @@ function classifyQuadrant(evolMag: number, evolGrp: number): Quadrant {
   return 'q4';
 }
 
-/** How many consecutive weeks a magasin has been in the same quadrant */
-function computeQuadrantStreak(magasin: string, currentQuadrant: Quadrant, currentWeek: number): number {
-  const allWeeks = getWeeks2026();
+type GroupementHebdo = ReturnType<typeof buildGroupementHebdo>;
+type MagasinsHebdo   = ReturnType<typeof buildMagasinsHebdo>;
+
+function computeQuadrantStreak(
+  magasin: string,
+  currentQuadrant: Quadrant,
+  currentWeek: number,
+  allWeeks: number[],
+  groupementHebdo: GroupementHebdo,
+  magasinsHebdo: MagasinsHebdo,
+): number {
   const idx = allWeeks.indexOf(currentWeek);
   let streak = 1;
 
@@ -105,13 +101,16 @@ function computeQuadrantStreak(magasin: string, currentQuadrant: Quadrant, curre
   return streak;
 }
 
-// ─── Sparkline (CA groupement, évolution vs A-1, N dernières semaines) ───────
-function buildSparkline(currentWeek: number, n = 8): SparkBar[] {
-  const allWeeks = getWeeks2026();
+function buildSparkline(
+  currentWeek: number,
+  allWeeks: number[],
+  groupementHebdo: GroupementHebdo,
+  n = 8,
+): SparkBar[] {
   const idx = allWeeks.indexOf(currentWeek);
   const weeks = allWeeks.slice(Math.max(0, idx - n + 1), idx + 1);
 
-  const evols: Array<{ semaine: number; sign: 'pos' | 'neg'; evolAbs: number }> = weeks.map((w) => {
+  const evols = weeks.map((w) => {
     const g26 = groupementHebdo.find((r) => r.annee === 2026 && r.semaine === w);
     const g25 = groupementHebdo.find((r) => r.annee === 2025 && r.semaine === w);
     if (!g26 || !g25 || g25.ca === 0) return { semaine: w, sign: 'pos' as const, evolAbs: 0 };
@@ -128,8 +127,23 @@ function buildSparkline(currentWeek: number, n = 8): SparkBar[] {
   }));
 }
 
-// ─── Main dashboard computation ──────────────────────────────────────────────
-export function computeDashboard(week: number): DashboardData | null {
+// ─── Fonctions exportées (rawData en premier paramètre) ───────────────────────
+
+export function getWeeks2026(rawData: CaRow[]): number[] {
+  return [...new Set(rawData.filter((r) => r.annee === 2026).map((r) => r.semaine))].sort((a, b) => a - b);
+}
+
+export function getLatestWeek(rawData: CaRow[]): number {
+  const weeks = getWeeks2026(rawData);
+  return weeks[weeks.length - 1];
+}
+
+export function computeDashboard(rawData: CaRow[], week: number): DashboardData | null {
+  const rawDataSageau   = rawData.filter((r) => MAGASINS_SAGEAU.includes(r.magasin));
+  const allWeeks        = getWeeks2026(rawData);
+  const groupementHebdo = buildGroupementHebdo(rawDataSageau);
+  const magasinsHebdo   = buildMagasinsHebdo(rawDataSageau);
+
   const g26 = groupementHebdo.find((r) => r.annee === 2026 && r.semaine === week);
   const g25 = groupementHebdo.find((r) => r.annee === 2025 && r.semaine === week);
   if (!g26 || !g25) return null;
@@ -148,8 +162,8 @@ export function computeDashboard(week: number): DashboardData | null {
     const ca25 = m25map[r.magasin];
     if (!ca25 || ca25 === 0) return;
     const evolMag = (r.ca - ca25) / ca25;
-    const statut = classifyQuadrant(evolMag, evolGrp);
-    const streak = computeQuadrantStreak(r.magasin, statut, week);
+    const statut  = classifyQuadrant(evolMag, evolGrp);
+    const streak  = computeQuadrantStreak(r.magasin, statut, week, allWeeks, groupementHebdo, magasinsHebdo);
 
     stores.push({
       magasin: r.magasin,
@@ -163,14 +177,13 @@ export function computeDashboard(week: number): DashboardData | null {
     });
   });
 
-  // Sort: q1 first (best delta), then q2, q3, q4 (worst last)
   stores.sort((a, b) => {
     const order: Record<Quadrant, number> = { q1: 0, q2: 1, q3: 2, q4: 3 };
     if (order[a.statut] !== order[b.statut]) return order[a.statut] - order[b.statut];
     return b.delta - a.delta;
   });
 
-  const sparkline = buildSparkline(week);
+  const sparkline = buildSparkline(week, allWeeks, groupementHebdo);
 
   return {
     caGrp2026: g26.ca,
@@ -184,14 +197,17 @@ export function computeDashboard(week: number): DashboardData | null {
 }
 
 // ─── KPI counts ──────────────────────────────────────────────────────────────
-function computeZScoresForWeek(week: number): Map<string, { z: number; caEnJeu: number }> {
+
+function computeZScoresForWeek(
+  rawDataFamilleSageau: CaRow[],
+  week: number,
+): Map<string, { z: number; caEnJeu: number }> {
   const rows26 = rawDataFamilleSageau.filter((r) => r.annee === 2026 && r.semaine === week);
   const rows25 = rawDataFamilleSageau.filter((r) => r.annee === 2025 && r.semaine === week);
 
   const idx25: Record<string, CaRow> = {};
   rows25.forEach((r) => { idx25[`${r.magasin}||${r.secteur}||${r.famille_caisse}`] = r; });
 
-  // Compute evolutions
   const evols: Array<{ key: string; evol: number; caEnJeu: number; famKey: string }> = [];
   rows26.forEach((r) => {
     const r25 = idx25[`${r.magasin}||${r.secteur}||${r.famille_caisse}`];
@@ -204,7 +220,6 @@ function computeZScoresForWeek(week: number): Map<string, { z: number; caEnJeu: 
     });
   });
 
-  // Stats per famille
   const famEvols: Record<string, number[]> = {};
   evols.forEach((e) => {
     if (!famEvols[e.famKey]) famEvols[e.famKey] = [];
@@ -215,7 +230,7 @@ function computeZScoresForWeek(week: number): Map<string, { z: number; caEnJeu: 
   evols.forEach((e) => {
     const vals = famEvols[e.famKey];
     if (!vals || vals.length < 3) return;
-    const mean = vals.reduce((s, v) => s + v, 0) / vals.length;
+    const mean  = vals.reduce((s, v) => s + v, 0) / vals.length;
     const sigma = Math.sqrt(vals.reduce((s, v) => s + (v - mean) ** 2, 0) / vals.length);
     if (sigma === 0) return;
     const z = (e.evol - mean) / sigma;
@@ -225,10 +240,14 @@ function computeZScoresForWeek(week: number): Map<string, { z: number; caEnJeu: 
   return result;
 }
 
-function computePerformancesNotables(week: number, magasinsExternes = MAGASINS_EXTERNES_DEFAULT): number {
+function computePerformancesNotables(
+  rawData: CaRow[],
+  rawDataFamilleSageau: CaRow[],
+  week: number,
+  magasinsExternes = MAGASINS_EXTERNES_DEFAULT,
+): number {
   if (magasinsExternes.length === 0) return 0;
 
-  // Build Sageau famille stats for the week
   const rows26Sageau = rawDataFamilleSageau.filter((r) => r.annee === 2026 && r.semaine === week);
   const rows25Sageau = rawDataFamilleSageau.filter((r) => r.annee === 2025 && r.semaine === week);
   const idx25Sageau: Record<string, CaRow> = {};
@@ -246,12 +265,11 @@ function computePerformancesNotables(week: number, magasinsExternes = MAGASINS_E
   const famStats: Record<string, { mean: number; sigma: number }> = {};
   Object.entries(famEvols).forEach(([fk, vals]) => {
     if (vals.length < 3) return;
-    const mean = vals.reduce((s, v) => s + v, 0) / vals.length;
+    const mean  = vals.reduce((s, v) => s + v, 0) / vals.length;
     const sigma = Math.sqrt(vals.reduce((s, v) => s + (v - mean) ** 2, 0) / vals.length);
     if (sigma > 0) famStats[fk] = { mean, sigma };
   });
 
-  // Z-scores for Autres U
   const ext26 = rawData.filter((r) => magasinsExternes.includes(r.magasin) && r.famille_caisse !== null && r.annee === 2026 && r.semaine === week);
   const ext25 = rawData.filter((r) => magasinsExternes.includes(r.magasin) && r.famille_caisse !== null && r.annee === 2025 && r.semaine === week);
   const idx25Ext: Record<string, CaRow> = {};
@@ -261,27 +279,29 @@ function computePerformancesNotables(week: number, magasinsExternes = MAGASINS_E
   ext26.forEach((r) => {
     const r25 = idx25Ext[`${r.magasin}||${r.secteur}||${r.famille_caisse}`];
     if (!r25 || r25.ca === 0) return;
-    const fk = `${r.secteur}||${r.famille_caisse}`;
+    const fk    = `${r.secteur}||${r.famille_caisse}`;
     const stats = famStats[fk];
     if (!stats) return;
     const evol = (r.ca - r25.ca) / r25.ca;
-    const z = (evol - stats.mean) / stats.sigma;
+    const z    = (evol - stats.mean) / stats.sigma;
     if (Math.abs(z) > 2) count++;
   });
 
   return count;
 }
 
-export function computeKpiCounts(week: number): KpiCounts {
-  const zMap = computeZScoresForWeek(week);
+export function computeKpiCounts(rawData: CaRow[], week: number): KpiCounts {
+  const rawDataFamilleSageau = rawData.filter(
+    (r) => MAGASINS_SAGEAU.includes(r.magasin) && r.famille_caisse !== null
+  );
 
-  // Tendances à la baisse = nouvelles alertes négatives cette semaine
-  // ("nouvelles" = streak === 1 sur les alertes négatives)
-  const allWeeks = getWeeks2026();
-  const idx = allWeeks.indexOf(week);
+  const zMap    = computeZScoresForWeek(rawDataFamilleSageau, week);
+  const allWeeks = getWeeks2026(rawData);
+  const idx     = allWeeks.indexOf(week);
+
   let prevKeys = new Set<string>();
   if (idx > 0) {
-    const prevMap = computeZScoresForWeek(allWeeks[idx - 1]);
+    const prevMap = computeZScoresForWeek(rawDataFamilleSageau, allWeeks[idx - 1]);
     prevKeys = new Set(prevMap.keys());
   }
 
@@ -292,20 +312,7 @@ export function computeKpiCounts(week: number): KpiCounts {
     }
   });
 
-  const performancesNotables = computePerformancesNotables(week);
+  const performancesNotables = computePerformancesNotables(rawData, rawDataFamilleSageau, week);
 
   return { tendancesALaBaisse, performancesNotables };
-}
-
-// ─── Date formatting ─────────────────────────────────────────────────────────
-export function formatDateRange(dateDebut: string, semaine: number): string {
-  const start = new Date(dateDebut);
-  const end = new Date(dateDebut);
-  end.setDate(end.getDate() + 6);
-
-  const fmt = (d: Date) =>
-    d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
-
-  const year = start.getFullYear();
-  return `${fmt(start)} – ${fmt(end)} ${year}`;
 }

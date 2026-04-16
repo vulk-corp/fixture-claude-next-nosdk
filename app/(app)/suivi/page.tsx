@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { getAllCaData } from "@/lib/data/ca-repository";
 import { getWeeks2026, formatDateRange } from "@/lib/data/tendancesCalculations";
 import { computeDashboard } from "@/lib/data/calculations";
 import SuiviView from "@/components/suivi/SuiviView";
@@ -8,13 +9,15 @@ interface PageProps {
 }
 
 export default async function SuiviPage({ searchParams }: PageProps) {
-  const params = await searchParams;
-  const weeks = getWeeks2026();
-  const latestWeek = weeks[weeks.length - 1];
-  const semaine = params.semaine ? parseInt(params.semaine, 10) : latestWeek;
-  const safeWeek = weeks.includes(semaine) ? semaine : latestWeek;
+  const params  = await searchParams;
+  const rawData = await getAllCaData();
 
-  const dashData = computeDashboard(safeWeek);
+  const weeks      = getWeeks2026(rawData);
+  const latestWeek = weeks[weeks.length - 1];
+  const semaine    = params.semaine ? parseInt(params.semaine, 10) : latestWeek;
+  const safeWeek   = weeks.includes(semaine) ? semaine : latestWeek;
+
+  const dashData  = computeDashboard(rawData, safeWeek);
   const dateRange = dashData
     ? formatDateRange(dashData.dateDebut, safeWeek)
     : `Semaine ${safeWeek}`;

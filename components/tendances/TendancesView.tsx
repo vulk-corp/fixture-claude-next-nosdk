@@ -1,12 +1,13 @@
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import { Info, TrendingDown, TrendingUp, Bookmark, BookmarkCheck, Search, X } from "lucide-react";
 import { Suspense } from "react";
 import type { TendancesData, TendanceAlert } from "@/lib/data/types";
 import { alertKey } from "@/lib/data/types";
-import { formatMagasin, fmtPct, fmtPts, fmtEur, computeCombinedTendances } from "@/lib/data/tendancesCalculations";
+import { formatMagasin, fmtPct, fmtPts, fmtEur } from "@/lib/data/tendancesCalculations";
+import { recomputeTendancesAction } from "@/app/(app)/actions";
 import { useSeuils } from "@/lib/hooks/useSeuils";
 import WeekPicker from "@/components/ui/WeekPicker";
 import KpiCard from "@/components/dashboard/KpiCard";
@@ -66,12 +67,24 @@ function MethodologieModal({ onClose }: { onClose: () => void }) {
 
 // ─── Composant principal ──────────────────────────────────────────────────────
 export default function TendancesView({ data: initialData, weeks, dateRange }: Props) {
-  // Recalcul client-side quand les seuils changent (lus depuis localStorage)
+  // Recalcul via Server Action quand les seuils changent (lus depuis localStorage)
   const seuils = useSeuils();
-  const data = useMemo(
-    () => computeCombinedTendances(initialData.semaine, seuils),
-    [initialData.semaine, seuils]
-  );
+  const [data, setData] = useState<TendancesData>(initialData);
+  const timerRef        = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef      = useRef(false);
+
+  useEffect(() => {
+    if (!mountedRef.current) { mountedRef.current = true; return; }
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(async () => {
+      try {
+        const result = await recomputeTendancesAction(initialData.semaine, seuils);
+        setData(result);
+      } catch { /* keep previous data */ }
+    }, 250);
+    return () => { if (timerRef.current) clearTimeout(timerRef.current); };
+  }, [seuils, initialData.semaine]);
+
   const { alerts, nbCourt, nbLong, semaine } = data;
 
   // Lecture du param URL ?magasin=X pour initialiser le filtre (depuis le dashboard)

@@ -3,35 +3,68 @@
 import { useState, useEffect } from "react";
 import type { SeuilsConfig } from "@/lib/data/types";
 import { DEFAULT_SEUILS } from "@/lib/data/types";
+import {
+  getSeuils as getSeuilsFromDB,
+  saveSeuils as saveSeuilsToDB,
+} from "@/app/actions/seuils";
 
 const LS_KEY = "superu_seuils";
 
+// ─── Helpers cache localStorage ───────────────────────────────────────────────
+
+/** Lit le cache localStorage (synchrone, 0 latence réseau). */
+function readCache(): SeuilsConfig {
+  if (typeof window === "undefined") return DEFAULT_SEUILS;
+  try {
+    const raw = localStorage.getItem(LS_KEY);
+    if (raw) return { ...DEFAULT_SEUILS, ...JSON.parse(raw) };
+  } catch { /* ignore */ }
+  return DEFAULT_SEUILS;
+}
+
+/** Écrit dans le cache localStorage et broadcast dans l'onglet courant. */
+function writeCache(s: SeuilsConfig): void {
+  try {
+    localStorage.setItem(LS_KEY, JSON.stringify(s));
+    window.dispatchEvent(new CustomEvent("superu-seuils-updated"));
+  } catch { /* ignore */ }
+}
+
+// ─── Hook ─────────────────────────────────────────────────────────────────────
+
 /**
- * Lit les seuils depuis localStorage. Retourne DEFAULT_SEUILS en SSR
- * ou si rien n'est stocké. Se met à jour automatiquement quand les seuils
- * changent dans un autre onglet OU depuis la page Paramètres (via l'event 'storage'
- * pour les autres onglets, et un custom event 'superu-seuils-updated' pour le même onglet).
+ * Fournit les seuils de détection avec Supabase comme source de vérité.
+ *
+ * Stratégie :
+ *   1. Démarre immédiatement avec DEFAULT_SEUILS (SSR-safe, pas de hydration mismatch).
+ *   2. Après montage : applique le cache localStorage (0 latence, évite le flash).
+ *   3. Puis : récupère depuis Supabase et met à jour l'état + le cache.
+ *   4. Se re-synchronise si les seuils changent dans un autre onglet
+ *      ou depuis la page Paramètres (via `saveSeuils`).
  */
 export function useSeuils(): SeuilsConfig {
   const [seuils, setSeuils] = useState<SeuilsConfig>(DEFAULT_SEUILS);
 
   useEffect(() => {
-    // Chargement initial
-    const load = (): SeuilsConfig => {
-      try {
-        const raw = localStorage.getItem(LS_KEY);
-        if (raw) return { ...DEFAULT_SEUILS, ...JSON.parse(raw) };
-      } catch { /* ignore */ }
-      return DEFAULT_SEUILS;
-    };
-    setSeuils(load());
+    // Étape 2 : cache localStorage (synchrone, immédiat)
+    setSeuils(readCache());
+
+    // Étape 3 : synchronisation depuis Supabase
+    getSeuilsFromDB()
+      .then((remote) => {
+        setSeuils(remote);
+        writeCache(remote); // garder le cache local à jour
+      })
+      .catch(() => {
+        // Supabase inaccessible : on reste sur le cache localStorage
+      });
 
     // Ré-écoute : changement depuis un autre onglet
     const onStorage = (e: StorageEvent) => {
-      if (e.key === LS_KEY) setSeuils(load());
+      if (e.key === LS_KEY) setSeuils(readCache());
     };
     // Ré-écoute : changement depuis la page Paramètres (même onglet)
-    const onCustom = () => setSeuils(load());
+    const onCustom = () => setSeuils(readCache());
 
     window.addEventListener("storage", onStorage);
     window.addEventListener("superu-seuils-updated", onCustom);
@@ -44,10 +77,25 @@ export function useSeuils(): SeuilsConfig {
   return seuils;
 }
 
-/** Sauvegarde les seuils et broadcast à toutes les vues ouvertes */
-export function saveSeuils(s: SeuilsConfig) {
-  try {
-    localStorage.setItem(LS_KEY, JSON.stringify(s));
-    window.dispatchEvent(new CustomEvent("superu-seuils-updated"));
-  } catch { /* ignore */ }
+// ─── Persistance ──────────────────────────────────────────────────────────────
+
+/**
+ * Sauvegarde les seuils en deux temps :
+ *   1. Immédiatement dans localStorage + broadcast (UX optimiste, aucune latence).
+ *   2. En fond via Server Action → Supabase (source de vérité).
+ *
+ * Retourne `void` pour rester compatible avec les appelants existants
+ * qui n'awaite pas le résultat (page Paramètres, auto-save debounced).
+ * Les erreurs Supabase sont loggées en console sans bloquer l'UI.
+ */
+export function saveSeuils(s: SeuilsConfig): void {
+  // 1. Mise à jour locale optimiste
+  writeCache(s);
+
+  // 2. Persistance Supabase en fond
+  saveSeuilsToDB(s).then(({ error }) => {
+    if (error) {
+      console.error("[saveSeuils] Supabase:", error);
+    }
+  });
 }

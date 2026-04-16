@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, useMemo, Suspense } from "react";
+import { useState, useMemo, useEffect, useRef, Suspense } from "react";
 import { Bookmark, BookmarkCheck, TrendingUp, LayoutList, Grid3X3, Search, X } from "lucide-react";
 import type { AutresUData, TendanceAlert } from "@/lib/data/types";
 import { alertKey } from "@/lib/data/types";
-import { formatMagasin, fmtPct, fmtPts, fmtEur, computeAutresCombined } from "@/lib/data/tendancesCalculations";
+import { formatMagasin, fmtPct, fmtPts, fmtEur } from "@/lib/data/tendancesCalculations";
 import { MAGASINS_EXTERNES_DEFAULT } from "@/lib/data/calculations";
+import { recomputeAutresUAction } from "@/app/(app)/actions";
 import { useSeuils } from "@/lib/hooks/useSeuils";
 import WeekPicker from "@/components/ui/WeekPicker";
 import KpiCard from "@/components/dashboard/KpiCard";
@@ -173,12 +174,24 @@ function VueRayons({
 
 // ─── Composant principal ──────────────────────────────────────────────────────
 export default function AutresUView({ data: initialData, weeks, dateRange }: Props) {
-  // Recalcul client-side quand les seuils changent
-  const seuils = useSeuils();
-  const data = useMemo(
-    () => computeAutresCombined(initialData.semaine, MAGASINS_EXTERNES_DEFAULT, seuils),
-    [initialData.semaine, seuils]
-  );
+  // Recalcul via Server Action quand les seuils changent
+  const seuils      = useSeuils();
+  const [data, setData] = useState<AutresUData>(initialData);
+  const timerRef    = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef  = useRef(false);
+
+  useEffect(() => {
+    if (!mountedRef.current) { mountedRef.current = true; return; }
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(async () => {
+      try {
+        const result = await recomputeAutresUAction(initialData.semaine, MAGASINS_EXTERNES_DEFAULT, seuils);
+        setData(result);
+      } catch { /* keep previous data */ }
+    }, 250);
+    return () => { if (timerRef.current) clearTimeout(timerRef.current); };
+  }, [seuils, initialData.semaine]);
+
   const { alerts, nbSurperf, semaine } = data;
 
   const [filterPerf, setFilterPerf]     = useState<FilterPerf>('hausse');

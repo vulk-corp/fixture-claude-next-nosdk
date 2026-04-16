@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { getAllCaData } from "@/lib/data/ca-repository";
 import {
   getWeeks2026,
   getLatestWeek,
@@ -20,15 +21,18 @@ interface PageProps {
 export default async function DashboardPage({ searchParams }: PageProps) {
   const params = await searchParams;
 
+  // ── Données CA depuis Supabase (cachées 1h) ───────────────────────────────
+  const rawData = await getAllCaData();
+
   // ── Semaine sélectionnée ──────────────────────────────────────────────────
-  const weeks = getWeeks2026();
-  const latest = getLatestWeek();
+  const weeks        = getWeeks2026(rawData);
+  const latest       = getLatestWeek(rawData);
   const selectedWeek = params.semaine ? Number(params.semaine) : latest;
-  const safeWeek = weeks.includes(selectedWeek) ? selectedWeek : latest;
+  const safeWeek     = weeks.includes(selectedWeek) ? selectedWeek : latest;
 
   // ── Data computation ──────────────────────────────────────────────────────
-  const data = computeDashboard(safeWeek);
-  const kpi = computeKpiCounts(safeWeek);
+  const data = computeDashboard(rawData, safeWeek);
+  const kpi  = computeKpiCounts(rawData, safeWeek);
 
   // ── Suivi count depuis Supabase (0 par défaut si table absente) ───────────
   let tachesSuivies = 0;
@@ -44,20 +48,18 @@ export default async function DashboardPage({ searchParams }: PageProps) {
       suivisByMagasin[r.magasin] = (suivisByMagasin[r.magasin] ?? 0) + 1;
     });
   } catch {
-    // Table suivis non encore créée — on affiche 0
     tachesSuivies = 0;
   }
 
   // ── Agrégation des tendances court/long par magasin ───────────────────────
-  const tendances = computeCombinedTendances(safeWeek);
+  const tendances = computeCombinedTendances(rawData, safeWeek);
   const activityByMagasin: Record<string, MagasinActivity> = {};
   tendances.alerts.forEach((a) => {
     const entry = activityByMagasin[a.magasin] ?? { suivis: 0, court: 0, long: 0 };
     if (a.tag === "court" || a.tag === "both") entry.court++;
-    if (a.tag === "long" || a.tag === "both") entry.long++;
+    if (a.tag === "long"  || a.tag === "both") entry.long++;
     activityByMagasin[a.magasin] = entry;
   });
-  // Injecter les suivis par magasin
   Object.entries(suivisByMagasin).forEach(([magasin, nb]) => {
     const entry = activityByMagasin[magasin] ?? { suivis: 0, court: 0, long: 0 };
     entry.suivis = nb;

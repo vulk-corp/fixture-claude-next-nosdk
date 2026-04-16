@@ -1,0 +1,118 @@
+import 'server-only';
+import { createClient } from '@supabase/supabase-js';
+import type { CaRow } from './types';
+
+// ─── Client service-role (bypasse RLS, server-only) ──────────────────────────
+function getServiceClient() {
+  return createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!,
+    { auth: { persistSession: false } }
+  );
+}
+
+// ─── Fetch paginé de toutes les lignes ca_data ────────────────────────────────
+const PAGE_SIZE = 1000;
+
+async function fetchAllCaData(): Promise<CaRow[]> {
+  const supabase = getServiceClient();
+  const rows: CaRow[] = [];
+  let from = 0;
+
+  while (true) {
+    const { data, error } = await supabase
+      .from('ca_data')
+      .select(`
+        annee,
+        semaine,
+        date_debut,
+        magasin,
+        ca,
+        filieres!filiere_id ( code ),
+        secteurs!secteur_id ( code ),
+        familles_caisse!famille_caisse_id ( code )
+      `)
+      .order('annee')
+      .order('semaine')
+      .range(from, from + PAGE_SIZE - 1);
+
+    if (error) throw new Error(`CA fetch error: ${error.message}`);
+    if (!data || data.length === 0) break;
+
+    for (const r of data) {
+      rows.push({
+        annee: r.annee as number,
+        semaine: r.semaine as number,
+        date_debut: String(r.date_debut),
+        magasin: r.magasin as string,
+        filiere: (r.filieres as unknown as { code: string } | null)?.code ?? null,
+        secteur: (r.secteurs as unknown as { code: string } | null)?.code ?? null,
+        famille_caisse: (r.familles_caisse as unknown as { code: string } | null)?.code ?? null,
+        ca: Number(r.ca),
+      });
+    }
+
+    if (data.length < PAGE_SIZE) break;
+    from += PAGE_SIZE;
+  }
+
+  return rows;
+}
+
+// ─── Cache in-memory (module-level) — pas de limite de taille, TTL 1h ────────
+// unstable_cache est limité à 2MB sérialisés — incompatible avec ~9MB de rawData.
+// Sur Vercel, les instances "chaudes" réutilisent ce cache entre les requêtes.
+// Les cold starts refetchent depuis Supabase automatiquement.
+const CACHE_TTL_MS = 60 * 60 * 1000; // 1h
+
+let _cache: { data: CaRow[]; fetchedAt: number } | null = null;
+let _inflight: Promise<CaRow[]> | null = null;
+
+export async function getAllCaData(): Promise<CaRow[]> {
+  const now = Date.now();
+  // Cache valide → retour immédiat
+  if (_cache && now - _cache.fetchedAt < CACHE_TTL_MS) return _cache.data;
+  // Fetch déjà en cours (requêtes concurrentes) → attendre la même promesse
+  if (_inflight) return _inflight;
+
+  _inflight = fetchAllCaData().then((data) => {
+    _cache     = { data, fetchedAt: Date.now() };
+    _inflight  = null;
+    return data;
+  }).catch((err) => {
+    _inflight = null;
+    throw err;
+  });
+
+  return _inflight;
+}
+
+// ─── Référentiel secteurs (pour la page Paramètres) ───────────────────────────
+export async function getSecteursList(): Promise<string[]> {
+  const supabase = getServiceClient();
+  const { data, error } = await supabase
+    .from('secteurs')
+    .select('code')
+    .order('code');
+  if (error) throw new Error(`Secteurs fetch error: ${error.message}`);
+  return (data ?? []).map((r) => r.code as string);
+}
+
+export async function getSecteurFamillesMap(): Promise<Record<string, string[]>> {
+  const supabase = getServiceClient();
+  const { data, error } = await supabase
+    .from('familles_caisse')
+    .select('code, secteurs!secteur_id ( code )')
+    .order('code');
+  if (error) throw new Error(`Familles fetch error: ${error.message}`);
+
+  const result: Record<string, string[]> = {};
+  for (const r of data ?? []) {
+    const secteurCode = (r.secteurs as unknown as { code: string } | null)?.code;
+    if (!secteurCode) continue;
+    if (!result[secteurCode]) result[secteurCode] = [];
+    result[secteurCode].push(r.code as string);
+  }
+  Object.values(result).forEach((arr) => arr.sort());
+  return result;
+}

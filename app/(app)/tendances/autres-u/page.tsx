@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { getAllCaData } from "@/lib/data/ca-repository";
 import { computeAutresCombined, getWeeks2026, formatDateRange } from "@/lib/data/tendancesCalculations";
 import { MAGASINS_EXTERNES_DEFAULT } from "@/lib/data/calculations";
 import AutresUView from "@/components/tendances/AutresUView";
@@ -8,13 +9,15 @@ interface PageProps {
 }
 
 export default async function AutresUPage({ searchParams }: PageProps) {
-  const params = await searchParams;
-  const weeks = getWeeks2026();
-  const latestWeek = weeks[weeks.length - 1];
-  const semaine = params.semaine ? parseInt(params.semaine, 10) : latestWeek;
-  const week = weeks.includes(semaine) ? semaine : latestWeek;
+  const params  = await searchParams;
+  const rawData = await getAllCaData();
 
-  const data = computeAutresCombined(week, MAGASINS_EXTERNES_DEFAULT);
+  const weeks      = getWeeks2026(rawData);
+  const latestWeek = weeks[weeks.length - 1];
+  const semaine    = params.semaine ? parseInt(params.semaine, 10) : latestWeek;
+  const week       = weeks.includes(semaine) ? semaine : latestWeek;
+
+  const data      = computeAutresCombined(rawData, week, MAGASINS_EXTERNES_DEFAULT);
   const dateRange = data.dateDebut
     ? formatDateRange(data.dateDebut, week)
     : `Semaine ${week}`;
