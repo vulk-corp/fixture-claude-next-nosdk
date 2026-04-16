@@ -8,32 +8,50 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [resetMode, setResetMode] = useState(false);
+  const [resetSent, setResetSent] = useState(false);
 
   const supabase = createClient();
 
-  // Détecte les flux d'auth qui arrivent avec un token dans le hash :
-  //   - invite    : première connexion après invitation → set-password
-  //   - recovery  : reset mot de passe → set-password
-  //   - signup    : confirmation d'email → dashboard
-  //   - magiclink : connexion sans mot de passe → dashboard
-  // Supabase envoie ces tokens dans le hash (#access_token=...&type=X),
-  // invisible côté serveur, donc on les gère ici côté client.
+  // Écoute les événements d'auth Supabase :
+  //   - PASSWORD_RECOVERY : reset mot de passe → set-password
+  //   - SIGNED_IN via invite : première connexion → set-password
+  //   - SIGNED_IN classique : → dashboard
+  // Supabase envoie les tokens dans le hash (#access_token=...&type=X),
+  // onAuthStateChange est déclenché une fois que le client a traité le token.
   useEffect(() => {
-    const hash = window.location.hash;
-    if (!hash.includes("access_token")) return;
-
-    const params = new URLSearchParams(hash.slice(1));
-    const type = params.get("type");
-
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (!session) return;
-      if (type === "invite" || type === "recovery") {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "PASSWORD_RECOVERY") {
         window.location.href = "/set-password";
-      } else {
-        window.location.href = "/dashboard";
+        return;
+      }
+      // Invite : Supabase déclenche SIGNED_IN avec type=invite dans le hash
+      const hash = window.location.hash;
+      if (event === "SIGNED_IN" && hash.includes("type=invite")) {
+        window.location.href = "/set-password";
+        return;
       }
     });
+
+    return () => subscription.unsubscribe();
   }, []);
+
+  async function handleResetPassword(e: React.FormEvent) {
+    e.preventDefault();
+    setLoading(true);
+    setError(null);
+
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/auth/callback?next=/set-password`,
+    });
+
+    setLoading(false);
+    if (error) {
+      setError("Une erreur est survenue. Vérifiez l'adresse email.");
+      return;
+    }
+    setResetSent(true);
+  }
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -74,63 +92,136 @@ export default function LoginPage() {
 
         {/* Formulaire */}
         <div className="bg-surface rounded-xl border border-border p-6 shadow-sm">
-          <form onSubmit={handleLogin} className="space-y-4">
-            <div>
-              <label
-                htmlFor="email"
-                className="block text-sm font-medium text-text-primary mb-1.5"
+          {resetSent ? (
+            <div className="text-center py-2">
+              <p className="text-sm text-text-primary font-medium">Email envoyé !</p>
+              <p className="text-sm text-text-muted mt-1">
+                Vérifiez votre boîte mail et cliquez sur le lien pour réinitialiser votre mot de passe.
+              </p>
+              <button
+                onClick={() => { setResetMode(false); setResetSent(false); }}
+                className="mt-4 text-sm font-medium"
+                style={{ color: "#0CBDB5" }}
               >
-                Email
-              </label>
-              <input
-                id="email"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-                autoComplete="email"
-                className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-background
-                           focus:outline-none focus:ring-2 focus:ring-brand focus:border-transparent
-                           placeholder:text-text-dim"
-                placeholder="votre@email.com"
-              />
+                Retour à la connexion
+              </button>
             </div>
-
-            <div>
-              <label
-                htmlFor="password"
-                className="block text-sm font-medium text-text-primary mb-1.5"
-              >
-                Mot de passe
-              </label>
-              <input
-                id="password"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-                autoComplete="current-password"
-                className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-background
-                           focus:outline-none focus:ring-2 focus:ring-brand focus:border-transparent"
-              />
-            </div>
-
-            {error && (
-              <div className="text-sm text-danger bg-red-50 border border-red-100 rounded-lg px-3 py-2">
-                {error}
+          ) : resetMode ? (
+            <form onSubmit={handleResetPassword} className="space-y-4">
+              <div>
+                <label
+                  htmlFor="email"
+                  className="block text-sm font-medium text-text-primary mb-1.5"
+                >
+                  Votre adresse email
+                </label>
+                <input
+                  id="email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                  autoComplete="email"
+                  className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-background
+                             focus:outline-none focus:ring-2 focus:ring-brand focus:border-transparent
+                             placeholder:text-text-dim"
+                  placeholder="votre@email.com"
+                />
               </div>
-            )}
 
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full py-2 px-4 text-sm font-medium text-white rounded-lg
-                         transition-opacity disabled:opacity-60"
-              style={{ backgroundColor: "#0CBDB5" }}
-            >
-              {loading ? "Connexion…" : "Se connecter"}
-            </button>
-          </form>
+              {error && (
+                <div className="text-sm text-danger bg-red-50 border border-red-100 rounded-lg px-3 py-2">
+                  {error}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full py-2 px-4 text-sm font-medium text-white rounded-lg
+                           transition-opacity disabled:opacity-60"
+                style={{ backgroundColor: "#0CBDB5" }}
+              >
+                {loading ? "Envoi…" : "Envoyer le lien de réinitialisation"}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => { setResetMode(false); setError(null); }}
+                className="w-full text-sm text-text-muted hover:text-text-primary transition-colors"
+              >
+                Retour à la connexion
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={handleLogin} className="space-y-4">
+              <div>
+                <label
+                  htmlFor="email"
+                  className="block text-sm font-medium text-text-primary mb-1.5"
+                >
+                  Email
+                </label>
+                <input
+                  id="email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                  autoComplete="email"
+                  className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-background
+                             focus:outline-none focus:ring-2 focus:ring-brand focus:border-transparent
+                             placeholder:text-text-dim"
+                  placeholder="votre@email.com"
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label
+                    htmlFor="password"
+                    className="block text-sm font-medium text-text-primary"
+                  >
+                    Mot de passe
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => { setResetMode(true); setError(null); }}
+                    className="text-xs font-medium"
+                    style={{ color: "#0CBDB5" }}
+                  >
+                    Mot de passe oublié ?
+                  </button>
+                </div>
+                <input
+                  id="password"
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                  autoComplete="current-password"
+                  className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-background
+                             focus:outline-none focus:ring-2 focus:ring-brand focus:border-transparent"
+                />
+              </div>
+
+              {error && (
+                <div className="text-sm text-danger bg-red-50 border border-red-100 rounded-lg px-3 py-2">
+                  {error}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full py-2 px-4 text-sm font-medium text-white rounded-lg
+                           transition-opacity disabled:opacity-60"
+                style={{ backgroundColor: "#0CBDB5" }}
+              >
+                {loading ? "Connexion…" : "Se connecter"}
+              </button>
+            </form>
+          )}
         </div>
       </div>
     </div>
