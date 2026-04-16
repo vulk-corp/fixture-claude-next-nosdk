@@ -13,25 +13,38 @@ export default function LoginPage() {
 
   const supabase = createClient();
 
-  // Écoute les événements d'auth Supabase :
-  //   - PASSWORD_RECOVERY : reset mot de passe → set-password
-  //   - SIGNED_IN via invite : première connexion → set-password
-  //   - SIGNED_IN classique : → dashboard
-  // Supabase envoie les tokens dans le hash (#access_token=...&type=X),
-  // onAuthStateChange est déclenché une fois que le client a traité le token.
+  // Gère les tokens d'auth dans le hash (#access_token=...&type=X) :
+  //   - recovery : reset mot de passe → set-password
+  //   - invite   : première connexion → set-password
+  // Deux mécanismes combinés car l'event onAuthStateChange peut
+  // fire avant que le useEffect enregistre le listener (race condition).
   useEffect(() => {
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
+    const hash = window.location.hash;
+    const params = hash ? new URLSearchParams(hash.slice(1)) : null;
+    const type = params?.get("type");
+    const isRecoveryOrInvite = type === "recovery" || type === "invite";
+
+    // 1. Event-based : attrape PASSWORD_RECOVERY ou SIGNED_IN
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === "PASSWORD_RECOVERY") {
         window.location.href = "/set-password";
         return;
       }
-      // Invite : Supabase déclenche SIGNED_IN avec type=invite dans le hash
-      const hash = window.location.hash;
-      if (event === "SIGNED_IN" && hash.includes("type=invite")) {
+      if (isRecoveryOrInvite && session) {
         window.location.href = "/set-password";
         return;
       }
     });
+
+    // 2. Fallback : si l'event a déjà fire avant le subscribe,
+    //    on vérifie directement si la session existe
+    if (isRecoveryOrInvite) {
+      supabase.auth.getSession().then(({ data: { session } }) => {
+        if (session) {
+          window.location.href = "/set-password";
+        }
+      });
+    }
 
     return () => subscription.unsubscribe();
   }, []);
