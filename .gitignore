@@ -44,3 +44,6 @@ utilisateurs-mockup.html
 # Supabase CLI (state local au lien du projet)
 supabase/.temp/
 supabase/.branches/
+
+# Dossier de travail local (fixtures Excel d'ingestion, JSON de test, etc.)
+tmp/

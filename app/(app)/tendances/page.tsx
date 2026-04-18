@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { getAllCaData } from "@/lib/data/ca-repository";
 import { computeCombinedTendances, getWeeks2026, formatDateRange } from "@/lib/data/tendancesCalculations";
+import { getSeuils } from "@/app/actions/seuils";
 import TendancesView from "@/components/tendances/TendancesView";
 
 interface PageProps {
@@ -9,14 +10,14 @@ interface PageProps {
 
 export default async function TendancesPage({ searchParams }: PageProps) {
   const params  = await searchParams;
-  const rawData = await getAllCaData();
+  const [rawData, seuils] = await Promise.all([getAllCaData(), getSeuils()]);
 
   const weeks      = getWeeks2026(rawData);
   const latestWeek = weeks[weeks.length - 1];
   const semaine    = params.semaine ? parseInt(params.semaine, 10) : latestWeek;
   const week       = weeks.includes(semaine) ? semaine : latestWeek;
 
-  const data      = computeCombinedTendances(rawData, week);
+  const data      = computeCombinedTendances(rawData, week, seuils);
   const dateRange = data.dateDebut
     ? formatDateRange(data.dateDebut, week)
     : `Semaine ${week}`;

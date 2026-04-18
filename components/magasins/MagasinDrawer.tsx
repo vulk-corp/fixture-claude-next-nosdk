@@ -9,6 +9,7 @@ import {
   Truck,
   UtensilsCrossed,
   CarFront,
+  Fuel,
   Trash2,
   Send,
   Archive,
@@ -239,6 +240,12 @@ export default function MagasinDrawer({
               label="Location de voitures"
               value={magasin.services.location}
               onChange={(v) => patchServices("location", v)}
+            />
+            <ToggleRow
+              icon={<Fuel className="w-[13px] h-[13px]" />}
+              label="Station service"
+              value={magasin.services.stationService}
+              onChange={(v) => patchServices("stationService", v)}
             />
           </Section>
 

@@ -3,7 +3,7 @@
 // IMPORTANT : GenericTable (@supabase/postgrest-js v2.x) exige Row + Insert + Update + Relationships.
 // Sans Relationships, toutes les inférences de type tombent sur `never`.
 
-export type Role = "admin" | "directeur";
+export type Role = "admin" | "directeur" | "uploader";
 
 export interface Database {
   public: {
@@ -38,16 +38,19 @@ export interface Database {
         Row: {
           id: string;
           nom: string;
+          nom_uperf: string | null;
           actif: boolean;
           created_at: string;
         };
         Insert: {
           id?: string;
           nom: string;
+          nom_uperf?: string | null;
           actif?: boolean;
         };
         Update: {
           nom?: string;
+          nom_uperf?: string | null;
           actif?: boolean;
         };
         Relationships: [];

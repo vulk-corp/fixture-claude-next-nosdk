@@ -6,40 +6,102 @@ import type { Appartenance, Format } from "@/lib/data/magasins-mock";
 import { APPARTENANCE_LABEL, FORMAT_LABEL } from "@/lib/data/magasins-mock";
 import { cn } from "@/lib/utils";
 
+export interface MagasinQuickAddPayload {
+  nom: string;
+  ville: string;
+  appartenance: Appartenance;
+  format: Format;
+  directeur?: string;
+  /** Transmis uniquement si la modale est ouverte depuis le flow d'import UPERF. */
+  nom_uperf?: string;
+}
+
 interface Props {
   directeurs: { id: string; label: string }[];
   onClose: () => void;
-  onSubmit: (data: {
-    nom: string;
-    ville: string;
-    appartenance: Appartenance;
-    format: Format;
-    directeur?: string;
-  }) => void;
+  /**
+   * Handler synchrone historique (page Gérer les magasins, mocks client).
+   * Si `onSubmitAsync` est fourni, il est prioritaire.
+   */
+  onSubmit?: (data: MagasinQuickAddPayload) => void;
+  /**
+   * Handler asynchrone — Server Action par exemple. Si fourni,
+   * le modal reste monté en état "busy" pendant l'appel, affiche les erreurs,
+   * et se ferme lui-même au succès.
+   */
+  onSubmitAsync?: (data: MagasinQuickAddPayload) => Promise<void>;
+  /**
+   * Nom UPERF pré-rempli issu du fichier Excel — affiché en tête du formulaire,
+   * en lecture seule. Déclenche aussi le pré-remplissage du champ Nom avec
+   * une version "title-cased" pour gagner du temps à l'uploader.
+   */
+  nomUperfPreset?: string;
+  /** Label du bouton primaire (défaut : "Ajouter"). */
+  submitLabel?: string;
 }
 
 const APPARTENANCE_OPTIONS: Appartenance[] = ["groupement", "reseau"];
 const FORMAT_OPTIONS: Format[] = ["hyper", "super", "express", "marche"];
 
-export default function MagasinQuickAddModal({ directeurs, onClose, onSubmit }: Props) {
-  const [nom, setNom] = useState("");
+/** Transforme "LE CHESNAY POTTIER SU" → "Le Chesnay Pottier". */
+function titleCaseFromUperf(s: string): string {
+  return s
+    .toLowerCase()
+    .replace(/\b(su|hu|mu|ue)\b/g, "") // retire suffixes SU / HU / MU / UE
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => (w.length <= 2 ? w : w[0].toUpperCase() + w.slice(1)))
+    .join(" ")
+    .trim();
+}
+
+export default function MagasinQuickAddModal({
+  directeurs,
+  onClose,
+  onSubmit,
+  onSubmitAsync,
+  nomUperfPreset,
+  submitLabel = "Ajouter",
+}: Props) {
+  const [nom, setNom] = useState(() =>
+    nomUperfPreset ? titleCaseFromUperf(nomUperfPreset) : "",
+  );
   const [ville, setVille] = useState("");
   const [appartenance, setAppartenance] = useState<Appartenance>("groupement");
   const [format, setFormat] = useState<Format>("super");
   const [directeur, setDirecteur] = useState<string>("");
+  const [isBusy, setIsBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const canSubmit = nom.trim().length > 0 && ville.trim().length > 0;
+  const canSubmit =
+    !isBusy && nom.trim().length > 0 && ville.trim().length > 0;
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!canSubmit) return;
-    onSubmit({
+
+    const payload: MagasinQuickAddPayload = {
       nom: nom.trim(),
       ville: ville.trim(),
       appartenance,
       format,
       directeur: directeur || undefined,
-    });
+      nom_uperf: nomUperfPreset,
+    };
+
+    if (onSubmitAsync) {
+      setIsBusy(true);
+      setError(null);
+      try {
+        await onSubmitAsync(payload);
+        // Le parent se charge de fermer (pour pouvoir rafraîchir avant).
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Erreur inattendue");
+        setIsBusy(false);
+      }
+    } else if (onSubmit) {
+      onSubmit(payload);
+    }
   }
 
   return (
@@ -65,6 +127,21 @@ export default function MagasinQuickAddModal({ directeurs, onClose, onSubmit }: 
 
         {/* Body */}
         <form onSubmit={handleSubmit} className="px-5 py-4 space-y-4">
+          {nomUperfPreset && (
+            <div className="rounded-lg border border-brand/30 bg-brand-surface/50 px-3 py-2.5 text-[12.5px] text-text-primary leading-snug">
+              <div className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-brand-dark mb-1">
+                Nom UPERF (issu du fichier Excel)
+              </div>
+              <div className="font-mono text-[13px] text-text-primary">
+                {nomUperfPreset}
+              </div>
+              <div className="text-[11.5px] text-text-muted mt-1">
+                Ce nom sera enregistré sur la fiche magasin — les prochains imports
+                le reconnaîtront automatiquement.
+              </div>
+            </div>
+          )}
+
           <Field label="Nom" required>
             <input
               autoFocus
@@ -72,6 +149,7 @@ export default function MagasinQuickAddModal({ directeurs, onClose, onSubmit }: 
               onChange={(e) => setNom(e.target.value)}
               placeholder="Ex. Super U Vaucresson"
               className="quick-input"
+              disabled={isBusy}
             />
           </Field>
 
@@ -127,12 +205,20 @@ export default function MagasinQuickAddModal({ directeurs, onClose, onSubmit }: 
             </select>
           </Field>
 
+          {/* Message d'erreur (flow async uniquement) */}
+          {error && (
+            <div className="rounded-lg border border-danger/30 bg-danger/5 px-3 py-2 text-[12.5px] text-danger">
+              {error}
+            </div>
+          )}
+
           {/* Footer */}
           <div className="flex items-center justify-end gap-2 pt-4 border-t border-border -mx-5 px-5">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-sm font-medium text-text-muted hover:text-text-primary hover:bg-background rounded-lg transition"
+              disabled={isBusy}
+              className="px-4 py-2 text-sm font-medium text-text-muted hover:text-text-primary hover:bg-background rounded-lg transition disabled:opacity-50"
             >
               Annuler
             </button>
@@ -144,7 +230,7 @@ export default function MagasinQuickAddModal({ directeurs, onClose, onSubmit }: 
                 canSubmit ? "bg-brand hover:opacity-90" : "bg-brand/40 cursor-not-allowed",
               )}
             >
-              Ajouter
+              {isBusy ? "Création…" : submitLabel}
             </button>
           </div>
         </form>

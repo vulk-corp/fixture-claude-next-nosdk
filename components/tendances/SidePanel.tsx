@@ -94,8 +94,16 @@ export default function SidePanel({
   const [statut, setStatut] = useState<Statut>(null);
   const [origines, setOrigines] = useState<Set<string>>(new Set());
   const [comment, setComment] = useState("");
+  const [comments, setComments] = useState<Array<{ text: string; date: Date }>>([]);
 
   if (!alert) return null;
+
+  const handleSendComment = () => {
+    const trimmed = comment.trim();
+    if (!trimmed) return;
+    setComments((prev) => [...prev, { text: trimmed, date: new Date() }]);
+    setComment("");
+  };
 
   const key = `${alert.magasin}||${alert.secteur}||${alert.famille_caisse}`;
   const isSuivi = suivis.has(key);
@@ -403,21 +411,49 @@ export default function SidePanel({
                   <textarea
                     value={comment}
                     onChange={(e) => setComment(e.target.value)}
+                    onKeyDown={(e) => {
+                      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") handleSendComment();
+                    }}
                     placeholder="Ajouter un commentaire…"
                     className="w-full px-3 py-2 rounded-lg border border-border bg-background text-[12.5px] text-text-muted resize-none h-16 outline-none focus:border-brand focus:bg-surface focus:text-text-primary font-sans transition-colors"
                   />
                   <div className="flex justify-end mt-1.5">
-                    <button className="px-3.5 py-[5px] rounded-lg bg-brand text-white text-[12px] font-semibold hover:bg-brand/90 transition-colors">
+                    <button
+                      onClick={handleSendComment}
+                      disabled={!comment.trim()}
+                      className="px-3.5 py-[5px] rounded-lg bg-brand text-white text-[12px] font-semibold hover:bg-brand/90 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
                       Envoyer
                     </button>
                   </div>
                 </div>
               </div>
 
-              {/* Log vide */}
-              <div className="text-[12px] text-text-dim text-center py-4 italic">
-                Aucune activité pour l&apos;instant
-              </div>
+              {/* Log commentaires */}
+              {comments.length === 0 ? (
+                <div className="text-[12px] text-text-dim text-center py-4 italic">
+                  Aucune activité pour l&apos;instant
+                </div>
+              ) : (
+                <div className="flex flex-col gap-3">
+                  {comments.map((c, i) => (
+                    <div key={i} className="flex items-start gap-2.5">
+                      <div className="w-[30px] h-[30px] rounded-full bg-brand flex items-center justify-center text-white text-[11px] font-bold flex-shrink-0">
+                        MS
+                      </div>
+                      <div className="flex-1 bg-background rounded-lg px-3 py-2 border border-border">
+                        <div className="flex items-center justify-between mb-1">
+                          <span className="text-[11px] font-semibold text-text-primary">Max Sageau</span>
+                          <span className="text-[10px] text-text-dim">
+                            {c.date.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" })} · {c.date.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}
+                          </span>
+                        </div>
+                        <p className="text-[12px] text-text-primary whitespace-pre-wrap">{c.text}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 

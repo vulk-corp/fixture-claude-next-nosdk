@@ -61,7 +61,7 @@ export default function MagasinsClient({ initialMagasins }: Props) {
       appartenance: partial.appartenance,
       format: partial.format,
       enseigne: "cooperative-u",
-      services: { drive: false, livraison: false, traiteur: false, location: false },
+      services: { drive: false, livraison: false, traiteur: false, location: false, stationService: false },
       directeurs: partial.directeur ? [partial.directeur] : [],
       notes: [],
       dataStatus: "none",

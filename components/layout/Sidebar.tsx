@@ -14,6 +14,7 @@ import {
   Store,
   Globe,
   LogOut,
+  Upload,
 } from "lucide-react";
 
 // Utilise le token Tailwind via la classe — la constante n'est gardee que pour l'attribut style
@@ -36,6 +37,7 @@ export default function Sidebar({
   const pathname = usePathname();
   const supabase = createClient();
   const isAdmin = userRole === "admin";
+  const canUpload = userRole === "admin" || userRole === "uploader";
 
   async function handleLogout() {
     await supabase.auth.signOut();
@@ -151,6 +153,13 @@ export default function Sidebar({
               href="/administration/utilisateurs"
               label="Gérer les utilisateurs"
               icon={Users}
+            />
+          )}
+          {canUpload && (
+            <NavLink
+              href="/administration/imports"
+              label="Imports hebdomadaires"
+              icon={Upload}
             />
           )}
           <NavLink href="/administration/magasins" label="Gérer les magasins" icon={Store} />

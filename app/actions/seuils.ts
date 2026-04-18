@@ -1,8 +1,19 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
+import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import type { SeuilsConfig, SeuilOverride } from "@/lib/data/types";
 import { DEFAULT_SEUILS } from "@/lib/data/types";
+
+// Client admin (service role) — bypass RLS, utilisé uniquement côté serveur
+// Même pattern que users.ts pour la vérification de rôle et les mutations.
+function createAdminClient() {
+  return createSupabaseClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!,
+    { auth: { autoRefreshToken: false, persistSession: false } }
+  );
+}
 
 // ─── Types locaux (shapes attendus depuis Supabase) ───────────────────────────
 // Le client typé @supabase/supabase-js v2.49 avec un Database manuel peut parfois
@@ -24,11 +35,11 @@ type OverrideRow = {
   fenetre_glissante: number | null;
   streak_orange: number | null;
   streak_rouge: number | null;
-  secteurs: { libelle: string } | null;        // many-to-one → objet
-  familles_caisse: { libelle: string } | null;  // many-to-one nullable
+  secteurs: { code: string } | null;        // many-to-one → objet (code, pas libellé)
+  familles_caisse: { code: string } | null; // many-to-one nullable (code, pas libellé)
 };
 
-type RefRow = { id: number; libelle: string };
+type RefRow = { id: number; code: string };
 
 // Helper : extrait data/error avec typage explicite, contourne les inférences
 // `never` du client générique quand le Database type manuel n'est pas résolu.
@@ -49,11 +60,14 @@ function unwrap<T>(result: {
  * Retourne DEFAULT_SEUILS si Supabase est inaccessible ou l'utilisateur non connecté.
  */
 export async function getSeuils(): Promise<SeuilsConfig> {
-  const supabase = await createClient();
+  // Client admin (service role) pour bypasser RLS et éviter la récursion infinie :
+  // la politique admin_write_seuils_config (FOR ALL) évalue auth.uid() → profiles,
+  // dont la RLS évalue profiles → boucle infinie avec le client session.
+  const admin = createAdminClient();
 
   // 1. Config globale (singleton id = 1)
   const { data: config, error: configError } = unwrap<SeuilsConfigRow>(
-    await supabase
+    await admin
       .from("seuils_config")
       .select("z_court_terme, z_long_terme, fenetre_glissante, streak_orange, streak_rouge")
       .eq("id", 1)
@@ -65,12 +79,12 @@ export async function getSeuils(): Promise<SeuilsConfig> {
     return DEFAULT_SEUILS;
   }
 
-  // 2. Overrides avec libellés (JOIN PostgREST via FK déclaré dans les Relationships)
+  // 2. Overrides avec codes secteur/famille (JOIN PostgREST via FK déclaré dans les Relationships)
   const { data: rawOverrides, error: overridesError } = unwrap<OverrideRow[]>(
-    await supabase
+    await admin
       .from("seuils_overrides")
       .select(
-        "z_court_terme, z_long_terme, fenetre_glissante, streak_orange, streak_rouge, secteurs(libelle), familles_caisse(libelle)"
+        "z_court_terme, z_long_terme, fenetre_glissante, streak_orange, streak_rouge, secteurs(code), familles_caisse(code)"
       )
   );
 
@@ -80,8 +94,8 @@ export async function getSeuils(): Promise<SeuilsConfig> {
 
   const overrides: SeuilOverride[] = (rawOverrides ?? [])
     .map((row) => ({
-      secteur: row.secteurs?.libelle ?? "",
-      famille_caisse: row.familles_caisse?.libelle ?? null,
+      secteur: row.secteurs?.code ?? "",
+      famille_caisse: row.familles_caisse?.code ?? null,
       zCourtTerme: row.z_court_terme != null ? Number(row.z_court_terme) : null,
       zLongTerme: row.z_long_terme != null ? Number(row.z_long_terme) : null,
       fenetreGlissante: row.fenetre_glissante ?? null,
@@ -111,22 +125,26 @@ export async function getSeuils(): Promise<SeuilsConfig> {
 export async function saveSeuils(
   seuils: SeuilsConfig
 ): Promise<{ error?: string }> {
-  const supabase = await createClient();
-
-  // Vérifier authentification et rôle admin
+  // 1. Vérifier l'authentification via le client session (cookies)
+  const sessionClient = await createClient();
   const {
     data: { user },
-  } = await supabase.auth.getUser();
+  } = await sessionClient.auth.getUser();
 
   if (!user) return { error: "Non authentifié." };
 
-  const { data: profile } = unwrap<{ role: string }>(
-    await supabase
-      .from("profiles")
-      .select("role")
-      .eq("id", user.id)
-      .single()
-  );
+  // 2. Client admin (service role) pour :
+  //    a) vérifier le rôle sans contrainte RLS sur profiles
+  //    b) effectuer les mutations sur seuils_config / seuils_overrides
+  //    Même pattern que users.ts — les RLS sur profiles bloquent la lecture
+  //    du rôle via le client session dans le contexte Server Action.
+  const admin = createAdminClient();
+
+  const { data: profile } = await admin
+    .from("profiles")
+    .select("role")
+    .eq("id", user.id)
+    .single();
 
   if (profile?.role !== "admin") {
     return {
@@ -135,12 +153,9 @@ export async function saveSeuils(
     };
   }
 
-  // Pour les opérations mutantes (update/insert), le client générique @supabase/supabase-js
-  // v2.49 ne résout pas correctement les types d'arguments avec un Database manuel :
-  // les paramètres apparaissent comme `never`. On utilise un alias `any` localement
-  // pour ces opérations uniquement — la sécurité métier est assurée par SeuilsConfig.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const sbMut = supabase as any;
+  // Alias `any` pour les mutations : le client @supabase/supabase-js non typé
+  // (admin) n'a pas de Database generic → pas d'inférence `never`.
+  const sbMut = admin as unknown as ReturnType<typeof createAdminClient>;
 
   // 1. Mise à jour config globale
   const { error: configError } = (await sbMut
@@ -169,36 +184,37 @@ export async function saveSeuils(
 
   if (!seuils.overrides.length) return {};
 
-  // Résoudre libellés → IDs dans le référentiel
-  const secteurLibelles = [...new Set(seuils.overrides.map((o) => o.secteur))];
+  // Résoudre codes → IDs dans le référentiel
+  // SeuilOverride.secteur et .famille_caisse stockent des codes (cohérent avec CaRow)
+  const secteurCodes = [...new Set(seuils.overrides.map((o) => o.secteur))];
 
   const { data: secteursData, error: secteursError } = unwrap<RefRow[]>(
-    await supabase
+    await admin
       .from("secteurs")
-      .select("id, libelle")
-      .in("libelle", secteurLibelles)
+      .select("id, code")
+      .in("code", secteurCodes)
   );
 
   if (secteursError) return { error: secteursError.message };
 
-  const familleLibelles = seuils.overrides
+  const familleCodes = seuils.overrides
     .map((o) => o.famille_caisse)
     .filter((f): f is string => f !== null);
 
   let famillesData: RefRow[] = [];
-  if (familleLibelles.length > 0) {
+  if (familleCodes.length > 0) {
     const { data: fd, error: famillesError } = unwrap<RefRow[]>(
-      await supabase
+      await admin
         .from("familles_caisse")
-        .select("id, libelle")
-        .in("libelle", familleLibelles)
+        .select("id, code")
+        .in("code", familleCodes)
     );
     if (famillesError) return { error: famillesError.message };
     famillesData = fd ?? [];
   }
 
-  const secteurMap = new Map((secteursData ?? []).map((s) => [s.libelle, s.id]));
-  const familleMap = new Map(famillesData.map((f) => [f.libelle, f.id]));
+  const secteurMap = new Map((secteursData ?? []).map((s) => [s.code, s.id]));
+  const familleMap = new Map(famillesData.map((f) => [f.code, f.id]));
 
   const rows = seuils.overrides
     .map((o) => {

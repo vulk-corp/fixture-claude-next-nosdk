@@ -80,7 +80,10 @@ export default function TendancesView({ data: initialData, weeks, dateRange }: P
       try {
         const result = await recomputeTendancesAction(initialData.semaine, seuils);
         setData(result);
-      } catch { /* keep previous data */ }
+      } catch (err) {
+        console.error("[TendancesView] recompute failed:", err);
+        /* keep previous data */
+      }
     }, 250);
     return () => { if (timerRef.current) clearTimeout(timerRef.current); };
   }, [seuils, initialData.semaine]);

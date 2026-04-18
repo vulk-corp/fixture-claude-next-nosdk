@@ -22,6 +22,7 @@ export interface MagasinServices {
   livraison: boolean;
   traiteur: boolean;
   location: boolean;
+  stationService: boolean;
 }
 
 export interface MagasinFull {
@@ -83,6 +84,7 @@ const EMPTY_SERVICES: MagasinServices = {
   livraison: false,
   traiteur: false,
   location: false,
+  stationService: false,
 };
 
 function seed(

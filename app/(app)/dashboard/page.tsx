@@ -8,6 +8,7 @@ import {
   formatDateRange,
 } from "@/lib/data/calculations";
 import { computeCombinedTendances } from "@/lib/data/tendancesCalculations";
+import { getSeuils } from "@/app/actions/seuils";
 import { createClient } from "@/lib/supabase/server";
 import WeekPicker from "@/components/ui/WeekPicker";
 import KpiCard from "@/components/dashboard/KpiCard";
@@ -21,8 +22,8 @@ interface PageProps {
 export default async function DashboardPage({ searchParams }: PageProps) {
   const params = await searchParams;
 
-  // ── Données CA depuis Supabase (cachées 1h) ───────────────────────────────
-  const rawData = await getAllCaData();
+  // ── Données CA + seuils en parallèle ───────────────────────────────────────
+  const [rawData, seuils] = await Promise.all([getAllCaData(), getSeuils()]);
 
   // ── Semaine sélectionnée ──────────────────────────────────────────────────
   const weeks        = getWeeks2026(rawData);
@@ -52,7 +53,7 @@ export default async function DashboardPage({ searchParams }: PageProps) {
   }
 
   // ── Agrégation des tendances court/long par magasin ───────────────────────
-  const tendances = computeCombinedTendances(rawData, safeWeek);
+  const tendances = computeCombinedTendances(rawData, safeWeek, seuils);
   const activityByMagasin: Record<string, MagasinActivity> = {};
   tendances.alerts.forEach((a) => {
     const entry = activityByMagasin[a.magasin] ?? { suivis: 0, court: 0, long: 0 };
