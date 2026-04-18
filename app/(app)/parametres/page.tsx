@@ -2,9 +2,11 @@ import { getAllCaData, getSecteursList, getSecteurFamillesMap } from "@/lib/data
 import { computeCombinedTendances } from "@/lib/data/tendancesCalculations";
 import { getLatestWeek } from "@/lib/data/calculations";
 import { DEFAULT_SEUILS } from "@/lib/data/types";
+import { requireRole } from "@/lib/auth/require-role";
 import ParametresClient from "@/components/parametres/ParametresClient";
 
 export default async function ParametresPage() {
+  await requireRole(["admin", "directeur"]);
   // Données statiques de référence (petites tables, pas besoin de rawData complet)
   const [secteurs, secteurFamilles, rawData] = await Promise.all([
     getSecteursList(),

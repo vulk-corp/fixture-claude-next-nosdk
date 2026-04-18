@@ -5,6 +5,7 @@ import { updateUser } from "@/app/actions/users";
 import type { Magasin, UserWithMagasins, Role } from "@/lib/types/database";
 import { cn } from "@/lib/utils";
 import Modal from "@/components/ui/Modal";
+import { ROLE_META, ROLE_ORDER } from "@/lib/users/role-meta";
 
 interface EditUserModalProps {
   user: UserWithMagasins;
@@ -92,8 +93,8 @@ export default function EditUserModal({
         {/* Role */}
         <div>
           <label className="block text-sm font-medium text-text-primary mb-1.5">Role</label>
-          <div className="grid grid-cols-2 gap-2">
-            {(["directeur", "admin"] as Role[]).map((r) => (
+          <div className="grid grid-cols-3 gap-2">
+            {ROLE_ORDER.map((r) => (
               <button
                 key={r}
                 type="button"
@@ -105,9 +106,9 @@ export default function EditUserModal({
                     : "border-border bg-background text-text-muted hover:border-brand/50"
                 )}
               >
-                <div className="font-medium">{r === "admin" ? "Admin" : "Directeur"}</div>
+                <div className="font-medium">{ROLE_META[r].label}</div>
                 <div className="text-xs mt-0.5 opacity-70">
-                  {r === "admin" ? "Acces complet" : "Acces magasins affectes"}
+                  {ROLE_META[r].description}
                 </div>
               </button>
             ))}

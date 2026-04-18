@@ -37,6 +37,7 @@ export default function Sidebar({
   const pathname = usePathname();
   const supabase = createClient();
   const isAdmin = userRole === "admin";
+  const isUploaderOnly = userRole === "uploader";
   const canUpload = userRole === "admin" || userRole === "uploader";
 
   async function handleLogout() {
@@ -132,18 +133,26 @@ export default function Sidebar({
         {/* Tableau de bord */}
         <NavLink href="/dashboard" label="Tableau de bord" icon={LayoutDashboard} exact />
 
-        {/* — Tendances — */}
-        <SectionLabel label="Tendances" />
-        <div className="space-y-0.5">
-          <NavLink href="/tendances" label="Nos magasins" icon={Store} exact />
-          <NavLink href="/tendances/autres-u" label="Autres magasins" icon={Globe} />
-        </div>
+        {/* — Tendances — (masqué pour uploader) */}
+        {!isUploaderOnly && (
+          <>
+            <SectionLabel label="Tendances" />
+            <div className="space-y-0.5">
+              <NavLink href="/tendances" label="Nos magasins" icon={Store} exact />
+              <NavLink href="/tendances/autres-u" label="Autres magasins" icon={Globe} />
+            </div>
+          </>
+        )}
 
-        {/* — Pilotage — */}
-        <SectionLabel label="Pilotage" />
-        <div className="space-y-0.5">
-          <NavLink href="/suivi" label="Suivi" icon={ClipboardList} exact />
-        </div>
+        {/* — Pilotage — (masqué pour uploader) */}
+        {!isUploaderOnly && (
+          <>
+            <SectionLabel label="Pilotage" />
+            <div className="space-y-0.5">
+              <NavLink href="/suivi" label="Suivi" icon={ClipboardList} exact />
+            </div>
+          </>
+        )}
 
         {/* — Administration — */}
         <SectionLabel label="Administration" />
@@ -162,8 +171,12 @@ export default function Sidebar({
               icon={Upload}
             />
           )}
-          <NavLink href="/administration/magasins" label="Gérer les magasins" icon={Store} />
-          <NavLink href="/parametres" label="Gérer les seuils" icon={Settings} exact />
+          {!isUploaderOnly && (
+            <>
+              <NavLink href="/administration/magasins" label="Gérer les magasins" icon={Store} />
+              <NavLink href="/parametres" label="Gérer les seuils" icon={Settings} exact />
+            </>
+          )}
         </div>
       </nav>
 

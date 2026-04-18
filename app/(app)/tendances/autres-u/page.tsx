@@ -3,6 +3,7 @@ import { getAllCaData } from "@/lib/data/ca-repository";
 import { computeAutresCombined, getWeeks2026, formatDateRange } from "@/lib/data/tendancesCalculations";
 import { MAGASINS_EXTERNES_DEFAULT } from "@/lib/data/calculations";
 import { getSeuils } from "@/app/actions/seuils";
+import { requireRole } from "@/lib/auth/require-role";
 import AutresUView from "@/components/tendances/AutresUView";
 
 interface PageProps {
@@ -10,6 +11,7 @@ interface PageProps {
 }
 
 export default async function AutresUPage({ searchParams }: PageProps) {
+  await requireRole(["admin", "directeur"]);
   const params  = await searchParams;
   const [rawData, seuils] = await Promise.all([getAllCaData(), getSeuils()]);
 

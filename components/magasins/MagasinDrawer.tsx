@@ -272,6 +272,29 @@ export default function MagasinDrawer({
             />
           </Section>
 
+          {/* ─── Ingestion CA ─────────────────── */}
+          <Section title="Ingestion CA">
+            <EditableText
+              label="Nom UPERF"
+              value={magasin.nomUperf ?? ""}
+              onChange={(v) => patch("nomUperf", v || undefined)}
+              placeholder="Ex. VAUCRESSON"
+              emptyHint="— non mappé —"
+            />
+            <p className="px-2.5 pt-1 pb-0.5 text-[11.5px] text-text-dim leading-snug">
+              Nom exact tel qu&apos;il apparaît dans les exports Excel UPERF.
+              Sert de clé de matching à l&apos;import hebdomadaire du CA.
+              {!magasin.nomUperf && (
+                <>
+                  {" "}
+                  <span className="text-warning font-medium">
+                    Si vide, le magasin ne sera pas reconnu lors de l&apos;import.
+                  </span>
+                </>
+              )}
+            </p>
+          </Section>
+
           {/* ─── Pilotage ───────────────────── */}
           <Section title="Pilotage">
             <EditableSelect<string>

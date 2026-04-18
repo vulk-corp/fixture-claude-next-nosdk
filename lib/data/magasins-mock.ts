@@ -45,7 +45,30 @@ export interface MagasinFull {
   dataStatus: DataStatus;
   archived: boolean;
   updatedAt: string;           // ISO
+  /**
+   * Nom exact tel qu'il apparaît dans les exports Excel UPERF.
+   * Sert de clé de matching à l'ingestion hebdomadaire du CA.
+   * Voir migration 004_ingestion (colonne magasins.nom_uperf).
+   */
+  nomUperf?: string;
 }
+
+/**
+ * Pré-mapping nom officiel → nom UPERF pour les 10 magasins du groupement Sageau.
+ * Source : migration 004_ingestion.sql (en-têtes R3 du fichier UPERF observé le 18/04/2026).
+ */
+export const NOM_UPERF_PREFILL: Record<string, string> = {
+  "vaucresson": "VAUCRESSON",
+  "le chesnay pottier": "LE CHESNAY POTTIER SU",
+  "le port marly": "LE PORT MARLY SU",
+  "noisy le roi": "NOISY LE ROI SU",
+  "le plessis robinson": "LE PLESSIS ROBINSON",
+  "versailles": "VERSAILLES",
+  "poissy": "POISSY",
+  "savigny sur orge": "SAVIGNY SUR ORGE",
+  "rocquencourt": "ROCQUENCOURT",
+  "le chesnay louveciennes": "LE CHESNAY LOUVECIENNES",
+};
 
 // ─── Labels FR pour l'UI ────────────────────────────────────────
 export const APPARTENANCE_LABEL: Record<Appartenance, string> = {
@@ -123,13 +146,17 @@ export function getSeedMagasins(): MagasinFull[] {
     const isExpress = raw.toLowerCase().includes("express");
     const isMarche = raw.toLowerCase().includes("marché");
 
-    return seed(titleCase(raw), "groupement", {
+    const nomOfficiel = titleCase(raw);
+    const nomUperf = NOM_UPERF_PREFILL[nomOfficiel.toLowerCase().trim()];
+
+    return seed(nomOfficiel, "groupement", {
       format: isHyper ? "hyper" : isExpress ? "express" : isMarche ? "marche" : "super",
-      ville: titleCase(raw.replace(/\s*(SU|SUPER U|HYPER U|U EXPRESS|MARCHE U)\s*/gi, "").trim()) || titleCase(raw),
+      ville: titleCase(raw.replace(/\s*(SU|SUPER U|HYPER U|U EXPRESS|MARCHE U)\s*/gi, "").trim()) || nomOfficiel,
       typeLocalisation: "periurbain",
       services: { ...EMPTY_SERVICES, drive: true },
       dataStatus: "ok",
       updatedAt: now,
+      nomUperf,
     });
   });
 

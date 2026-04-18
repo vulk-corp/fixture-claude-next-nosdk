@@ -5,6 +5,7 @@ import { Plus, Search } from "lucide-react";
 import type { MagasinFull, Appartenance, Format } from "@/lib/data/magasins-mock";
 import { MOCK_DIRECTEURS } from "@/lib/data/magasins-mock";
 import { cn } from "@/lib/utils";
+import { updateMagasinNomUperf } from "@/app/actions/magasins";
 import MagasinsTable from "./MagasinsTable";
 import MagasinQuickAddModal from "./MagasinQuickAddModal";
 import MagasinDrawer from "./MagasinDrawer";
@@ -74,6 +75,24 @@ export default function MagasinsClient({ initialMagasins }: Props) {
   }
 
   function handleUpdate(updated: MagasinFull) {
+    // Détection : nom_uperf a-t-il changé ?
+    // Si oui → persister en BDD via la server action (optimistic UI :
+    // on met à jour le state immédiatement et on revert en cas d'erreur).
+    const previous = magasins.find((m) => m.id === updated.id);
+    if (previous && previous.nomUperf !== updated.nomUperf) {
+      void updateMagasinNomUperf(updated.nom, updated.nomUperf ?? null).then((res) => {
+        if (res.error) {
+          alert(`Impossible d'enregistrer le nom UPERF : ${res.error}`);
+          // Revert local si la BDD a refusé l'écriture
+          setMagasins((prev) =>
+            prev.map((m) =>
+              m.id === updated.id ? { ...m, nomUperf: previous.nomUperf } : m,
+            ),
+          );
+        }
+      });
+    }
+
     setMagasins((prev) =>
       prev.map((m) => (m.id === updated.id ? { ...updated, updatedAt: new Date().toISOString() } : m)),
     );

@@ -5,22 +5,13 @@ import { Pencil, PowerOff, Power } from "lucide-react";
 import type { UserWithMagasins } from "@/lib/types/database";
 import { cn, formatDateTime, getInitials, getDisplayName } from "@/lib/utils";
 import { toggleUserActif } from "@/app/actions/users";
+import { ROLE_META } from "@/lib/users/role-meta";
 
 interface UserTableProps {
   users: UserWithMagasins[];
   onEdit: (user: UserWithMagasins) => void;
   onToggle: (userId: string, actif: boolean) => void;
 }
-
-const ROLE_LABELS: Record<string, string> = {
-  admin: "Admin",
-  directeur: "Directeur",
-};
-
-const ROLE_COLORS: Record<string, string> = {
-  admin: "bg-brand-light text-brand-dark",
-  directeur: "bg-blue-50 text-blue-700",
-};
 
 export default function UserTable({ users, onEdit, onToggle }: UserTableProps) {
   const [loadingId, setLoadingId] = useState<string | null>(null);
@@ -109,10 +100,10 @@ export default function UserTable({ users, onEdit, onToggle }: UserTableProps) {
                   <span
                     className={cn(
                       "inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-bold",
-                      ROLE_COLORS[user.role] ?? "bg-gray-100 text-gray-600"
+                      ROLE_META[user.role]?.badgeColors ?? "bg-gray-100 text-gray-600"
                     )}
                   >
-                    {ROLE_LABELS[user.role] ?? user.role}
+                    {ROLE_META[user.role]?.label ?? user.role}
                   </span>
                 </td>
 

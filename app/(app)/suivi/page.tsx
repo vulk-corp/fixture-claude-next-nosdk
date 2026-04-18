@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { getAllCaData } from "@/lib/data/ca-repository";
 import { getWeeks2026, formatDateRange } from "@/lib/data/tendancesCalculations";
 import { computeDashboard } from "@/lib/data/calculations";
+import { requireRole } from "@/lib/auth/require-role";
 import SuiviView from "@/components/suivi/SuiviView";
 
 interface PageProps {
@@ -9,6 +10,7 @@ interface PageProps {
 }
 
 export default async function SuiviPage({ searchParams }: PageProps) {
+  await requireRole(["admin", "directeur"]);
   const params  = await searchParams;
   const rawData = await getAllCaData();
 

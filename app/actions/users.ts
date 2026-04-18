@@ -2,6 +2,7 @@
 
 import { createClient } from "@supabase/supabase-js";
 import type { Role } from "@/lib/types/database";
+import { assertRole } from "@/lib/auth/assert-role";
 
 // Ce client tourne UNIQUEMENT côté serveur avec la clé admin
 // La service_role key n'est jamais exposée au navigateur
@@ -22,6 +23,9 @@ interface InviteUserParams {
 }
 
 export async function inviteUser(params: InviteUserParams) {
+  const auth = await assertRole(["admin"]);
+  if (!auth.ok) return { error: auth.error };
+
   const { email, nom, prenom, role, magasinIds } = params;
   const supabase = createAdminClient();
 
@@ -85,6 +89,9 @@ interface UpdateUserParams {
 }
 
 export async function updateUser(params: UpdateUserParams) {
+  const auth = await assertRole(["admin"]);
+  if (!auth.ok) return { error: auth.error };
+
   const { userId, nom, prenom, role, magasinIds } = params;
   const supabase = createAdminClient();
 
@@ -117,6 +124,9 @@ export async function updateUser(params: UpdateUserParams) {
 
 // ─── toggleUserActif ──────────────────────────────────────────
 export async function toggleUserActif(userId: string, actif: boolean) {
+  const auth = await assertRole(["admin"]);
+  if (!auth.ok) return { error: auth.error };
+
   const supabase = createAdminClient();
 
   const { error } = await supabase

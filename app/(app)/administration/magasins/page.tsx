@@ -1,21 +1,43 @@
-import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { createClient as createAdminClient } from "@supabase/supabase-js";
 import { Store, CheckCircle2, AlertTriangle, Star } from "lucide-react";
 import { getSeedMagasins } from "@/lib/data/magasins-mock";
+import { requireRole } from "@/lib/auth/require-role";
 import MagasinsClient from "@/components/magasins/MagasinsClient";
 
 export const dynamic = "force-dynamic";
 
-export default async function GererMagasinsPage() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
+function getAdminClient() {
+  return createAdminClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!,
+    { auth: { autoRefreshToken: false, persistSession: false } },
+  );
+}
 
-  // NOTE: les magasins ne sont pas encore en base. On seed côté serveur
-  // avec les constantes de calculations.ts pour rester cohérent.
+export default async function GererMagasinsPage() {
+  await requireRole(["admin", "directeur"]);
+
+  // NOTE: les magasins (à part nom_uperf) ne sont pas encore tous en base.
+  // On seed côté serveur, puis on overrride nom_uperf depuis Supabase pour
+  // que la fiche magasin reflète la vraie clé d'ingestion.
   const magasins = getSeedMagasins();
+
+  // Charger les nom_uperf actuels en BDD pour les magasins du même nom
+  const admin = getAdminClient();
+  const { data: dbMagasins } = await admin
+    .from("magasins")
+    .select("nom, nom_uperf");
+
+  if (dbMagasins) {
+    const uperfByNom = new Map<string, string | null>(
+      dbMagasins.map((m) => [m.nom, m.nom_uperf]),
+    );
+    for (const m of magasins) {
+      if (uperfByNom.has(m.nom)) {
+        m.nomUperf = uperfByNom.get(m.nom) ?? undefined;
+      }
+    }
+  }
 
   const total = magasins.length;
   const nbGroupement = magasins.filter((m) => m.appartenance === "groupement").length;

@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { getAllCaData } from "@/lib/data/ca-repository";
 import { computeCombinedTendances, getWeeks2026, formatDateRange } from "@/lib/data/tendancesCalculations";
 import { getSeuils } from "@/app/actions/seuils";
+import { requireRole } from "@/lib/auth/require-role";
 import TendancesView from "@/components/tendances/TendancesView";
 
 interface PageProps {
@@ -9,6 +10,7 @@ interface PageProps {
 }
 
 export default async function TendancesPage({ searchParams }: PageProps) {
+  await requireRole(["admin", "directeur"]);
   const params  = await searchParams;
   const [rawData, seuils] = await Promise.all([getAllCaData(), getSeuils()]);
 
