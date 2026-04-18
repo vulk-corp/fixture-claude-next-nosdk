@@ -140,7 +140,7 @@ export function getSeedMagasins(): MagasinFull[] {
     versailles.format = "hyper";
     versailles.typeLocalisation = "urbain";
     versailles.surface = 5800;
-    versailles.services = { drive: true, livraison: true, traiteur: true, location: false };
+    versailles.services = { drive: true, livraison: true, traiteur: true, location: false, stationService: false };
     versailles.dataStatus = "late";
     versailles.codePostal = "78000";
     versailles.notes = [
@@ -164,7 +164,7 @@ export function getSeedMagasins(): MagasinFull[] {
   if (vaucresson) {
     vaucresson.surface = 2400;
     vaucresson.codePostal = "92420";
-    vaucresson.services = { drive: true, livraison: true, traiteur: false, location: false };
+    vaucresson.services = { drive: true, livraison: true, traiteur: false, location: false, stationService: false };
   }
 
   const plessis = groupement.find((m) => m.nom.toLowerCase().includes("plessis"));
@@ -172,7 +172,7 @@ export function getSeedMagasins(): MagasinFull[] {
     plessis.surface = 2100;
     plessis.codePostal = "92350";
     plessis.typeLocalisation = "urbain";
-    plessis.services = { drive: true, livraison: false, traiteur: false, location: false };
+    plessis.services = { drive: true, livraison: false, traiteur: false, location: false, stationService: false };
   }
 
   // Réseau (3 magasins externes par défaut)
