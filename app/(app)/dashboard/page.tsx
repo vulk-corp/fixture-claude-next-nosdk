@@ -10,20 +10,31 @@ import {
 import { computeCombinedTendances } from "@/lib/data/tendancesCalculations";
 import { getSeuils } from "@/app/actions/seuils";
 import { createClient } from "@/lib/supabase/server";
+import { requireRole } from "@/lib/auth/require-role";
+import { getFreshnessState } from "@/lib/data/freshness";
 import WeekPicker from "@/components/ui/WeekPicker";
 import KpiCard from "@/components/dashboard/KpiCard";
 import CaGroupement from "@/components/dashboard/CaGroupement";
 import MagasinsTable, { type MagasinActivity } from "@/components/dashboard/MagasinsTable";
+import DataFreshnessBadge from "@/components/shared/DataFreshnessBadge";
 
 interface PageProps {
   searchParams: Promise<{ semaine?: string }>;
 }
 
 export default async function DashboardPage({ searchParams }: PageProps) {
+  // Garde-fou : les uploaders n'ont rien à faire sur le dashboard.
+  // (La sidebar masque déjà l'entrée, mais on bloque aussi l'accès URL direct.)
+  const { profile } = await requireRole(["admin", "directeur"]);
   const params = await searchParams;
 
-  // ── Données CA + seuils en parallèle ───────────────────────────────────────
-  const [rawData, seuils] = await Promise.all([getAllCaData(), getSeuils()]);
+  // ── Données CA + seuils + fraîcheur en parallèle ──────────────────────────
+  const [rawData, seuils, freshness] = await Promise.all([
+    getAllCaData(),
+    getSeuils(),
+    getFreshnessState(),
+  ]);
+  const canImport = profile.role === "admin";
 
   // ── Semaine sélectionnée ──────────────────────────────────────────────────
   const weeks        = getWeeks2026(rawData);
@@ -80,10 +91,13 @@ export default async function DashboardPage({ searchParams }: PageProps) {
   return (
     <div className="space-y-5">
       {/* ── Header ─────────────────────────────────────────────────────────── */}
-      <div className="flex items-center justify-between">
-        <h1 className="text-[22px] font-bold tracking-[-0.03em] text-text-primary">
-          Tableau de bord
-        </h1>
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3 min-w-0">
+          <h1 className="text-[22px] font-bold tracking-[-0.03em] text-text-primary">
+            Tableau de bord
+          </h1>
+          <DataFreshnessBadge state={freshness} canImport={canImport} />
+        </div>
         <Suspense fallback={<div className="w-[260px] h-10 bg-border animate-pulse rounded-[9px]" />}>
           <WeekPicker
             weeks={weeks}

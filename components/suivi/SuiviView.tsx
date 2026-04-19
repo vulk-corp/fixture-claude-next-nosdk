@@ -12,6 +12,8 @@ import StreakBadge from "@/components/ui/StreakBadge";
 import Chip from "@/components/ui/Chip";
 import WeekPicker from "@/components/ui/WeekPicker";
 import SidePanel from "@/components/tendances/SidePanel";
+import DataFreshnessBadge from "@/components/shared/DataFreshnessBadge";
+import type { FreshnessState } from "@/lib/data/freshness";
 import { formatMagasin } from "@/lib/data/tendancesCalculations";
 import { cn } from "@/lib/utils";
 
@@ -111,9 +113,11 @@ interface SuiviViewProps {
   weeks: number[];
   selectedWeek: number;
   dateRange: string;
+  freshness: FreshnessState;
+  canImport: boolean;
 }
 
-export default function SuiviView({ weeks, selectedWeek, dateRange }: SuiviViewProps) {
+export default function SuiviView({ weeks, selectedWeek, dateRange, freshness, canImport }: SuiviViewProps) {
   const [suivis, setSuivis]               = useState<SuiviItem[]>(MOCK_SUIVIS);
   const [filterStatut, setFilterStatut]   = useState<SuiviStatut | "tous">("tous");
   const [filterMag, setFilterMag]         = useState("");
@@ -159,8 +163,11 @@ export default function SuiviView({ weeks, selectedWeek, dateRange }: SuiviViewP
   if (suivis.length === 0) {
     return (
       <>
-        <div className="flex items-center justify-between mb-5">
-          <h1 className="text-[22px] font-bold tracking-[-0.03em] text-text-primary">Suivi</h1>
+        <div className="flex items-center justify-between gap-4 mb-5">
+          <div className="flex items-center gap-3 min-w-0">
+            <h1 className="text-[22px] font-bold tracking-[-0.03em] text-text-primary">Suivi</h1>
+            <DataFreshnessBadge state={freshness} canImport={canImport} />
+          </div>
           <Suspense fallback={<div className="w-[260px] h-10 bg-border animate-pulse rounded-[9px]" />}>
             <WeekPicker weeks={weeks} selectedWeek={selectedWeek} dateRange={dateRange} basePath="/suivi" />
           </Suspense>
@@ -188,8 +195,11 @@ export default function SuiviView({ weeks, selectedWeek, dateRange }: SuiviViewP
       )}
 
       {/* ── Header ─────────────────────────────────────────────────────────── */}
-      <div className="flex items-center justify-between mb-5">
-        <h1 className="text-[22px] font-bold tracking-[-0.03em] text-text-primary">Suivi</h1>
+      <div className="flex items-center justify-between gap-4 mb-5">
+        <div className="flex items-center gap-3 min-w-0">
+          <h1 className="text-[22px] font-bold tracking-[-0.03em] text-text-primary">Suivi</h1>
+          <DataFreshnessBadge state={freshness} canImport={canImport} />
+        </div>
         <Suspense fallback={<div className="w-[260px] h-10 bg-border animate-pulse rounded-[9px]" />}>
           <WeekPicker weeks={weeks} selectedWeek={selectedWeek} dateRange={dateRange} basePath="/suivi" />
         </Suspense>

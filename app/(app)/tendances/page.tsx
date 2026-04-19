@@ -3,6 +3,7 @@ import { getAllCaData } from "@/lib/data/ca-repository";
 import { computeCombinedTendances, getWeeks2026, formatDateRange } from "@/lib/data/tendancesCalculations";
 import { getSeuils } from "@/app/actions/seuils";
 import { requireRole } from "@/lib/auth/require-role";
+import { getFreshnessState } from "@/lib/data/freshness";
 import TendancesView from "@/components/tendances/TendancesView";
 
 interface PageProps {
@@ -10,9 +11,13 @@ interface PageProps {
 }
 
 export default async function TendancesPage({ searchParams }: PageProps) {
-  await requireRole(["admin", "directeur"]);
+  const { profile } = await requireRole(["admin", "directeur"]);
   const params  = await searchParams;
-  const [rawData, seuils] = await Promise.all([getAllCaData(), getSeuils()]);
+  const [rawData, seuils, freshness] = await Promise.all([
+    getAllCaData(),
+    getSeuils(),
+    getFreshnessState(),
+  ]);
 
   const weeks      = getWeeks2026(rawData);
   const latestWeek = weeks[weeks.length - 1];
@@ -24,12 +29,16 @@ export default async function TendancesPage({ searchParams }: PageProps) {
     ? formatDateRange(data.dateDebut, week)
     : `Semaine ${week}`;
 
+  const canImport = profile.role === "admin";
+
   return (
     <Suspense fallback={<div className="flex-1 flex items-center justify-center text-text-dim">Chargement…</div>}>
       <TendancesView
         data={data}
         weeks={weeks}
         dateRange={dateRange}
+        freshness={freshness}
+        canImport={canImport}
       />
     </Suspense>
   );

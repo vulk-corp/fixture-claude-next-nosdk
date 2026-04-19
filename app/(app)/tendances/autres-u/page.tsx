@@ -4,6 +4,7 @@ import { computeAutresCombined, getWeeks2026, formatDateRange } from "@/lib/data
 import { MAGASINS_EXTERNES_DEFAULT } from "@/lib/data/calculations";
 import { getSeuils } from "@/app/actions/seuils";
 import { requireRole } from "@/lib/auth/require-role";
+import { getFreshnessState } from "@/lib/data/freshness";
 import AutresUView from "@/components/tendances/AutresUView";
 
 interface PageProps {
@@ -11,9 +12,13 @@ interface PageProps {
 }
 
 export default async function AutresUPage({ searchParams }: PageProps) {
-  await requireRole(["admin", "directeur"]);
+  const { profile } = await requireRole(["admin", "directeur"]);
   const params  = await searchParams;
-  const [rawData, seuils] = await Promise.all([getAllCaData(), getSeuils()]);
+  const [rawData, seuils, freshness] = await Promise.all([
+    getAllCaData(),
+    getSeuils(),
+    getFreshnessState(),
+  ]);
 
   const weeks      = getWeeks2026(rawData);
   const latestWeek = weeks[weeks.length - 1];
@@ -25,12 +30,16 @@ export default async function AutresUPage({ searchParams }: PageProps) {
     ? formatDateRange(data.dateDebut, week)
     : `Semaine ${week}`;
 
+  const canImport = profile.role === "admin";
+
   return (
     <Suspense fallback={<div className="flex-1 flex items-center justify-center text-text-dim">Chargement…</div>}>
       <AutresUView
         data={data}
         weeks={weeks}
         dateRange={dateRange}
+        freshness={freshness}
+        canImport={canImport}
       />
     </Suspense>
   );

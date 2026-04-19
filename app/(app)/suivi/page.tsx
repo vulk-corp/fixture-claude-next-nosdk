@@ -3,6 +3,7 @@ import { getAllCaData } from "@/lib/data/ca-repository";
 import { getWeeks2026, formatDateRange } from "@/lib/data/tendancesCalculations";
 import { computeDashboard } from "@/lib/data/calculations";
 import { requireRole } from "@/lib/auth/require-role";
+import { getFreshnessState } from "@/lib/data/freshness";
 import SuiviView from "@/components/suivi/SuiviView";
 
 interface PageProps {
@@ -10,9 +11,12 @@ interface PageProps {
 }
 
 export default async function SuiviPage({ searchParams }: PageProps) {
-  await requireRole(["admin", "directeur"]);
+  const { profile } = await requireRole(["admin", "directeur"]);
   const params  = await searchParams;
-  const rawData = await getAllCaData();
+  const [rawData, freshness] = await Promise.all([
+    getAllCaData(),
+    getFreshnessState(),
+  ]);
 
   const weeks      = getWeeks2026(rawData);
   const latestWeek = weeks[weeks.length - 1];
@@ -24,11 +28,15 @@ export default async function SuiviPage({ searchParams }: PageProps) {
     ? formatDateRange(dashData.dateDebut, safeWeek)
     : `Semaine ${safeWeek}`;
 
+  const canImport = profile.role === "admin";
+
   return (
     <SuiviView
       weeks={weeks}
       selectedWeek={safeWeek}
       dateRange={dateRange}
+      freshness={freshness}
+      canImport={canImport}
     />
   );
 }

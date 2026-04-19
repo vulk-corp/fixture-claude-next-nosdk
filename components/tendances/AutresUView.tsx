@@ -13,6 +13,8 @@ import KpiCard from "@/components/dashboard/KpiCard";
 import Chip from "@/components/ui/Chip";
 import StreakBadge from "@/components/ui/StreakBadge";
 import AutresUSidePanel from "./AutresUSidePanel";
+import DataFreshnessBadge from "@/components/shared/DataFreshnessBadge";
+import type { FreshnessState } from "@/lib/data/freshness";
 import { cn } from "@/lib/utils";
 
 // ─── Types filtres ────────────────────────────────────────────────────────────
@@ -25,6 +27,8 @@ interface Props {
   data: AutresUData;
   weeks: number[];
   dateRange: string;
+  freshness: FreshnessState;
+  canImport: boolean;
 }
 
 // ─── Vue Rayons ───────────────────────────────────────────────────────────────
@@ -173,7 +177,7 @@ function VueRayons({
 }
 
 // ─── Composant principal ──────────────────────────────────────────────────────
-export default function AutresUView({ data: initialData, weeks, dateRange }: Props) {
+export default function AutresUView({ data: initialData, weeks, dateRange, freshness, canImport }: Props) {
   // Recalcul via Server Action quand les seuils changent
   const seuils      = useSeuils();
   const [data, setData] = useState<AutresUData>(initialData);
@@ -240,10 +244,13 @@ export default function AutresUView({ data: initialData, weeks, dateRange }: Pro
   return (
     <>
       {/* ── Header ─────────────────────────────────────────────────────────── */}
-      <div className="flex items-center justify-between mb-5">
-        <h1 className="text-[22px] font-bold tracking-[-0.03em] text-text-primary">
-          Tendances &gt; Autres magasins
-        </h1>
+      <div className="flex items-center justify-between gap-4 mb-5">
+        <div className="flex items-center gap-3 min-w-0">
+          <h1 className="text-[22px] font-bold tracking-[-0.03em] text-text-primary">
+            Tendances &gt; Autres magasins
+          </h1>
+          <DataFreshnessBadge state={freshness} canImport={canImport} />
+        </div>
         <div className="flex items-center gap-2">
           {/* Toggle Tableau / Rayons */}
           <div className="flex items-center rounded-[9px] border border-border bg-surface overflow-hidden h-10">
