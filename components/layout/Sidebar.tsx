@@ -167,7 +167,7 @@ export default function Sidebar({
           {canUpload && (
             <NavLink
               href="/administration/imports"
-              label="Imports hebdomadaires"
+              label="Importer des données"
               icon={Upload}
             />
           )}

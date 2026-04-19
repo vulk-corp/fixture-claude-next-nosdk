@@ -107,7 +107,7 @@ export default async function ImportsPage() {
       {/* Header */}
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-2xl font-bold tracking-tight text-text-primary">
-          Imports hebdomadaires
+          Importer des données
         </h1>
       </div>
 
