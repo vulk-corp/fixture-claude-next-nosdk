@@ -16,37 +16,37 @@ export default function LoginPage() {
   // Gère les tokens d'auth dans le hash (#access_token=...&type=X) :
   //   - recovery : reset mot de passe → set-password
   //   - invite   : première connexion → set-password
-  // Deux mécanismes combinés car l'event onAuthStateChange peut
-  // fire avant que le useEffect enregistre le listener (race condition).
+  //
+  // Pourquoi parser le hash à la main au lieu de laisser detectSessionInUrl
+  // de Supabase le faire : @supabase/ssr (createBrowserClient) tourne en
+  // flow PKCE par défaut et n'auto-consomme PAS les tokens hash-based
+  // (flow implicit) que Supabase utilise pour les emails invite/recovery.
+  // Sans ce handler, le hash reste dans l'URL, aucune session n'est créée,
+  // et l'utilisateur reste bloqué sur /login.
   useEffect(() => {
     const hash = window.location.hash;
-    const params = hash ? new URLSearchParams(hash.slice(1)) : null;
-    const type = params?.get("type");
-    const isRecoveryOrInvite = type === "recovery" || type === "invite";
+    if (!hash || hash.length < 2) return;
 
-    // 1. Event-based : attrape PASSWORD_RECOVERY ou SIGNED_IN
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === "PASSWORD_RECOVERY") {
-        window.location.href = "/set-password";
-        return;
-      }
-      if (isRecoveryOrInvite && session) {
-        window.location.href = "/set-password";
-        return;
-      }
-    });
+    const params = new URLSearchParams(hash.slice(1));
+    const accessToken = params.get("access_token");
+    const refreshToken = params.get("refresh_token");
+    const type = params.get("type");
 
-    // 2. Fallback : si l'event a déjà fire avant le subscribe,
-    //    on vérifie directement si la session existe
-    if (isRecoveryOrInvite) {
-      supabase.auth.getSession().then(({ data: { session } }) => {
-        if (session) {
-          window.location.href = "/set-password";
+    if (!accessToken || !refreshToken) return;
+    if (type !== "recovery" && type !== "invite") return;
+
+    // Établit la session côté client (écrit les cookies via @supabase/ssr),
+    // puis redirige vers /set-password une fois la session persistée.
+    supabase.auth
+      .setSession({ access_token: accessToken, refresh_token: refreshToken })
+      .then(({ error }) => {
+        if (error) {
+          setError("Lien invalide ou expiré. Merci de redemander une invitation.");
+          return;
         }
+        // Nettoie le hash et redirige — à ce stade les cookies sont posés
+        window.location.replace("/set-password");
       });
-    }
-
-    return () => subscription.unsubscribe();
   }, []);
 
   async function handleResetPassword(e: React.FormEvent) {
