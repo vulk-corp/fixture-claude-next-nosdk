@@ -154,30 +154,34 @@ export default function Sidebar({
           </>
         )}
 
-        {/* — Administration — */}
-        <SectionLabel label="Administration" />
-        <div className="space-y-0.5">
-          {isAdmin && (
-            <NavLink
-              href="/administration/utilisateurs"
-              label="Gérer les utilisateurs"
-              icon={Users}
-            />
-          )}
-          {canUpload && (
-            <NavLink
-              href="/administration/imports"
-              label="Importer des données"
-              icon={Upload}
-            />
-          )}
-          {!isUploaderOnly && (
-            <>
-              <NavLink href="/administration/magasins" label="Gérer les magasins" icon={Store} />
-              <NavLink href="/parametres" label="Gérer les seuils" icon={Settings} exact />
-            </>
-          )}
-        </div>
+        {/* — Administration — (masquée pour le directeur : il n'a aucun item admin) */}
+        {(isAdmin || isUploaderOnly) && (
+          <>
+            <SectionLabel label="Administration" />
+            <div className="space-y-0.5">
+              {isAdmin && (
+                <NavLink
+                  href="/administration/utilisateurs"
+                  label="Gérer les utilisateurs"
+                  icon={Users}
+                />
+              )}
+              {canUpload && (
+                <NavLink
+                  href="/administration/imports"
+                  label="Importer des données"
+                  icon={Upload}
+                />
+              )}
+              {isAdmin && (
+                <>
+                  <NavLink href="/administration/magasins" label="Gérer les magasins" icon={Store} />
+                  <NavLink href="/parametres" label="Gérer les seuils" icon={Settings} exact />
+                </>
+              )}
+            </div>
+          </>
+        )}
       </nav>
 
       {/* User + Logout */}

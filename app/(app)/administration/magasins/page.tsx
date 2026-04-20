@@ -15,7 +15,7 @@ function getAdminClient() {
 }
 
 export default async function GererMagasinsPage() {
-  await requireRole(["admin", "directeur"]);
+  await requireRole(["admin"]);
 
   // NOTE: les magasins (à part nom_uperf) ne sont pas encore tous en base.
   // On seed côté serveur, puis on overrride nom_uperf depuis Supabase pour

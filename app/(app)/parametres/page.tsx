@@ -6,7 +6,7 @@ import { requireRole } from "@/lib/auth/require-role";
 import ParametresClient from "@/components/parametres/ParametresClient";
 
 export default async function ParametresPage() {
-  await requireRole(["admin", "directeur"]);
+  await requireRole(["admin"]);
   // Données statiques de référence (petites tables, pas besoin de rawData complet)
   const [secteurs, secteurFamilles, rawData] = await Promise.all([
     getSecteursList(),
