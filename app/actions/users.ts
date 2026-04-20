@@ -30,10 +30,14 @@ export async function inviteUser(params: InviteUserParams) {
   const supabase = createAdminClient();
 
   // 1. Envoyer l'invitation (Supabase envoie l'email automatiquement)
+  // redirectTo passe par /auth/callback pour que le code PKCE soit
+  // échangé côté serveur avant d'atterrir sur /set-password — même
+  // mécanique que le flow reset mdp. Sans ça, updateUser() plante
+  // faute de session établie.
   const { data, error: inviteError } = await supabase.auth.admin.inviteUserByEmail(
     email,
     {
-      redirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/set-password`,
+      redirectTo: `${process.env.NEXT_PUBLIC_APP_URL}/auth/callback?next=/set-password`,
     }
   );
 
