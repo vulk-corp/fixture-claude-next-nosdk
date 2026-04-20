@@ -10,7 +10,7 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        // Couleurs Super U Pilotage
+        // Couleurs Zyouane
         brand: {
           DEFAULT: "#0CBDB5",
           light: "#E6F9F8",

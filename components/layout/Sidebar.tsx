@@ -119,11 +119,11 @@ export default function Sidebar({
       <div className="px-5 py-5 border-b border-white/10">
         <div className="flex items-center gap-2.5">
           <div className="w-7 h-7 bg-white/20 rounded-lg flex items-center justify-center">
-            <span className="text-white font-bold text-sm">U</span>
+            <span className="text-white font-bold text-sm">Z</span>
           </div>
           <div>
-            <div className="text-white font-semibold text-sm leading-tight">Super U</div>
-            <div className="text-white/60 text-xs">Pilotage CA</div>
+            <div className="text-white font-semibold text-sm leading-tight">Zyouane</div>
+            <div className="text-white/60 text-xs">Pilotage du CA</div>
           </div>
         </div>
       </div>

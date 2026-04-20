@@ -1,4 +1,4 @@
-# Setup — Super U Pilotage (Next.js)
+# Setup — Zyouane (Next.js)
 
 ## 1. Supabase
 

@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Super U Pilotage",
-  description: "Outil de pilotage du CA — Sageau SA",
+  title: "Zyouane",
+  description: "Zyouane — Pilotage du chiffre d'affaires",
 };
 
 export default function RootLayout({

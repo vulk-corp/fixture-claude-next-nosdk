@@ -1,4 +1,4 @@
-# Architecture de déploiement — Super U Pilotage
+# Architecture de déploiement — Zyouane
 
 _Dernière mise à jour : 15 avril 2026_
 

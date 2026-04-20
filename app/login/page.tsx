@@ -95,12 +95,12 @@ export default function LoginPage() {
             className="inline-flex items-center justify-center w-12 h-12 rounded-xl mb-4"
             style={{ backgroundColor: "#0CBDB5" }}
           >
-            <span className="text-white font-bold text-lg">U</span>
+            <span className="text-white font-bold text-lg">Z</span>
           </div>
           <h1 className="text-xl font-semibold text-text-primary">
-            Super U Pilotage
+            Zyouane
           </h1>
-          <p className="text-sm text-text-muted mt-1">Sageau SA</p>
+          <p className="text-sm text-text-muted mt-1">Pilotage du chiffre d'affaires</p>
         </div>
 
         {/* Formulaire */}
