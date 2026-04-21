@@ -12,17 +12,28 @@
  *   `Content-Security-Policy-Report-Only` par `Content-Security-Policy`
  *   pour activer l'enforcement réel.
  */
+// Vercel Live Toolbar (feedback widget injecté automatiquement par Vercel sur
+// les déploiements preview + preprod — JAMAIS sur la prod custom domain).
+// Pour éviter que la console soit polluée par les violations CSP de ce widget
+// pendant les tests preprod, on whitelist explicitement vercel.live + pusher.
+// Cf. https://vercel.com/docs/workflow-collaboration/comments/specialized-usage#using-a-content-security-policy
+const VERCEL_LIVE = "https://vercel.live";
+const VERCEL_PUSHER_WS = "wss://ws-us3.pusher.com";
+
 const cspReportOnly = [
   "default-src 'self'",
   // Next.js : hydratation React + scripts inline générés par le framework
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+  // + script feedback.js du toolbar Vercel (preview/preprod uniquement)
+  `script-src 'self' 'unsafe-inline' 'unsafe-eval' ${VERCEL_LIVE}`,
   // Tailwind + styles inline générés par Next.js
   "style-src 'self' 'unsafe-inline'",
-  // Supabase REST + Auth + Realtime (websocket)
-  "connect-src 'self' https://*.supabase.co wss://*.supabase.co",
+  // Supabase REST + Auth + Realtime (websocket) + websocket Pusher du toolbar Vercel
+  `connect-src 'self' https://*.supabase.co wss://*.supabase.co ${VERCEL_LIVE} ${VERCEL_PUSHER_WS}`,
   // Avatars, previews d'upload, images générées
-  "img-src 'self' data: blob: https://*.supabase.co",
-  "font-src 'self' data:",
+  `img-src 'self' data: blob: https://*.supabase.co ${VERCEL_LIVE}`,
+  `font-src 'self' data: ${VERCEL_LIVE}`,
+  // iframe du toolbar Vercel Live (preview/preprod uniquement)
+  `frame-src 'self' ${VERCEL_LIVE}`,
   // Anti-clickjacking — on n'autorise personne à embarquer le site en iframe
   "frame-ancestors 'none'",
   "base-uri 'self'",
