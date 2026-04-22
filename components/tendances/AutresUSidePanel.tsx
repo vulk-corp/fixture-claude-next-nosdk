@@ -8,12 +8,13 @@ import {
   Loader2,
 } from "lucide-react";
 import { alertKey, type TendanceAlert } from "@/lib/data/types";
-import { formatMagasin, fmtPct, fmtPts, fmtEur } from "@/lib/data/tendancesCalculations";
+import { formatMagasin } from "@/lib/data/tendancesCalculations";
 import { cn } from "@/lib/utils";
 import IconBadge from "@/components/ui/IconBadge";
 import ResoluModal from "./ResoluModal";
 import { useSuiviPanel } from "@/lib/hooks/useSuiviPanel";
 import type { SuiviStatut, SuiviOrigine } from "@/lib/types/database";
+import type { SuiviInitialPatch } from "@/lib/types/suivi-panel";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -22,7 +23,12 @@ interface AutresUSidePanelProps {
   suivis: Set<string>;
   suiviId: string | null;
   magasinId: string | null;
-  onToggleSuivi: (key: string) => void;
+  /**
+   * Toggle suivi parent. Accepte un patch initial (Lot 6, option A) pour
+   * persister la 1re interaction (statut/hypothèse/responsable/commentaire)
+   * au moment de la création automatique.
+   */
+  onToggleSuivi: (key: string, initialPatch?: SuiviInitialPatch) => Promise<void> | void;
   onClose: () => void;
 }
 
@@ -123,6 +129,8 @@ export default function AutresUSidePanel({
 
   const [comment, setComment] = useState("");
   const [resoluModalOpen, setResoluModalOpen] = useState(false);
+  // Cf. SidePanel.tsx : flag local pour l'auto-create (option A).
+  const [creating, setCreating] = useState(false);
 
   if (!alert) return null;
 
@@ -131,28 +139,54 @@ export default function AutresUSidePanel({
   const isPos = alert.caEnJeu >= 0;
   const isLong = alert.tag === "long" || alert.tag === "both";
   const isShort = alert.tag === "court" || alert.tag === "both";
-  const groupEvol = alert.evol - alert.ecart;
-  const currentWeek = alert.weeks4?.[alert.weeks4.length - 1];
 
-  const currentStatut: SuiviStatut = detail?.statut ?? "en_attente";
+  // Statut null tant qu'aucun suivi n'existe → aucun chip marqué actif, tout
+  // clic sur un chip déclenche la création auto (même comportement que
+  // SidePanel Tendances).
+  const currentStatut: SuiviStatut | null = suiviId ? (detail?.statut ?? "en_attente") : null;
   const currentOrigine: SuiviOrigine | null = detail?.origine ?? null;
   const currentResponsableId: string | null = detail?.responsable?.id ?? null;
-  const currentStatutCfg = STATUTS.find((s) => s.key === currentStatut) ?? STATUTS[0];
+  const currentStatutCfg =
+    (currentStatut && STATUTS.find((s) => s.key === currentStatut)) || STATUTS[0];
+
+  const busy = pending || loading || creating;
 
   // Single-select persisté (migration 010). Re-cliquer sur l'hypothèse active
   // la retire (toggle à NULL). Même pattern que handleOrigineClick du SidePanel
   // Tendances, mais le label côté UI est "Hypothèse" au lieu de "Origine".
-  const handleHypotheseClick = (hk: SuiviOrigine) => {
-    if (pending) return;
+  const handleHypotheseClick = async (hk: SuiviOrigine) => {
+    if (busy) return;
     const next = currentOrigine === hk ? null : hk;
+    if (!suiviId) {
+      // Auto-create : si next === null (toggle vers "rien"), on n'a pas besoin
+      // de créer un suivi pour ça — c'est équivalent à "pas d'interaction".
+      if (next === null) return;
+      setCreating(true);
+      try {
+        await onToggleSuivi(key, { origine: next });
+      } finally {
+        setCreating(false);
+      }
+      return;
+    }
     void setOrigine(next);
   };
 
-  const handleStatutClick = (nextStatut: SuiviStatut) => {
-    if (pending) return;
+  const handleStatutClick = async (nextStatut: SuiviStatut) => {
+    if (busy) return;
     if (nextStatut === currentStatut) return;
     if (nextStatut === "resolu") {
       setResoluModalOpen(true);
+      return;
+    }
+    if (!suiviId) {
+      setCreating(true);
+      try {
+        await onToggleSuivi(key, { statut: nextStatut });
+        if (nextStatut === "ignore") onClose();
+      } finally {
+        setCreating(false);
+      }
       return;
     }
     void setStatut(nextStatut).then(() => {
@@ -161,19 +195,50 @@ export default function AutresUSidePanel({
   };
 
   const handleResolve = async (summary: string) => {
+    if (!suiviId) {
+      setCreating(true);
+      try {
+        await onToggleSuivi(key, { statut: "resolu", resolvedSummary: summary });
+      } finally {
+        setCreating(false);
+        setResoluModalOpen(false);
+        onClose();
+      }
+      return;
+    }
     await resolve(summary);
     setResoluModalOpen(false);
     onClose();
   };
 
-  const handleResponsableChange = (userId: string) => {
-    if (pending) return;
-    void setResponsable(userId === "" ? null : userId);
+  const handleResponsableChange = async (userId: string) => {
+    if (busy) return;
+    const nextId = userId === "" ? null : userId;
+    if (!suiviId) {
+      setCreating(true);
+      try {
+        await onToggleSuivi(key, { responsableId: nextId });
+      } finally {
+        setCreating(false);
+      }
+      return;
+    }
+    void setResponsable(nextId);
   };
 
   const handleSendComment = async () => {
     const trimmed = comment.trim();
-    if (!trimmed || pending) return;
+    if (!trimmed || busy) return;
+    if (!suiviId) {
+      setCreating(true);
+      try {
+        await onToggleSuivi(key, { comment: trimmed });
+        setComment("");
+      } finally {
+        setCreating(false);
+      }
+      return;
+    }
     await addComment(trimmed);
     setComment("");
   };
@@ -298,227 +363,175 @@ export default function AutresUSidePanel({
         )}
 
         {/* ── BODY ───────────────────────────────────────────────────────── */}
+        {/*
+          Lot 6 : bloc "Performance" supprimé (redondant avec la ligne de
+          liste + header), sections Qualification + Activité toujours visibles
+          avec auto-create à la 1re interaction (option A).
+        */}
         <div className="flex-1 overflow-y-auto">
 
-          {/* SECTION : PERFORMANCE */}
-          <div className="px-5 py-4 border-b border-border bg-brand-surface">
-            <div className="text-[10px] font-bold uppercase tracking-section text-brand mb-3.5">
-              Performance
+          {/* SECTION : QUALIFICATION */}
+          <div className="px-5 py-4 border-b border-border">
+            <div className="flex items-center gap-2 mb-3.5">
+              <div className="text-[10px] font-bold uppercase tracking-section text-brand">
+                Qualification
+              </div>
+              {(loading || creating) && (
+                <Loader2 className="w-3 h-3 text-text-dim animate-spin" />
+              )}
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
-              {/* Carte 1 — Évolution */}
-              <div
-                className={cn(
-                  "relative rounded-xl border border-border px-4 pt-3.5 pb-3.5 overflow-hidden",
-                  "before:absolute before:left-0 before:top-0 before:bottom-0 before:w-1 before:rounded-l-xl",
-                  isPos ? "before:bg-success" : "before:bg-danger"
-                )}
-                style={{ paddingLeft: "20px" }}
-              >
-                <div className="text-[10px] font-bold uppercase tracking-label text-text-dim mb-2.5">
-                  {currentWeek ? `Évolution S${currentWeek}` : "Évolution"}
-                </div>
-                <div
-                  className={cn(
-                    "text-[30px] font-extrabold leading-none tracking-[-0.03em] tabular-nums mb-1",
-                    isPos ? "text-success" : "text-danger"
-                  )}
-                >
-                  {fmtPct(alert.evol)}
-                </div>
-                <div className="text-[11.5px] text-text-dim tabular-nums">
-                  {fmtEur(alert.caEnJeu)} vs A-1
-                </div>
+            {/* Statut */}
+            <div className="mb-4">
+              <div className="text-[10.5px] font-semibold text-text-dim mb-2">Statut</div>
+              <div className="flex items-center gap-1.5">
+                {STATUTS.map(({ key: sk, label, Icon, activeCls, iconBg, iconColor }) => {
+                  const isActive = currentStatut === sk;
+                  return (
+                    <button
+                      key={sk}
+                      onClick={() => void handleStatutClick(sk)}
+                      disabled={busy}
+                      className={cn(
+                        "flex-1 flex items-center justify-center gap-1.5 py-[7px] px-1 rounded-full border-[1.5px] text-[11.5px] font-medium transition-all",
+                        isActive
+                          ? activeCls
+                          : "border-border text-text-dim hover:border-border/80 hover:text-text-muted bg-surface",
+                        busy && "opacity-50 cursor-wait",
+                      )}
+                    >
+                      <IconBadge
+                        Icon={Icon}
+                        bgCls={isActive ? iconBg : "bg-background"}
+                        colorCls={isActive ? iconColor : "text-text-dim"}
+                      />
+                      {label}
+                    </button>
+                  );
+                })}
               </div>
+            </div>
 
-              {/* Carte 2 — Vs Sageau SA */}
-              <div
-                className={cn(
-                  "relative rounded-xl border border-border px-4 pt-3.5 pb-3.5 overflow-hidden",
-                  "before:absolute before:left-0 before:top-0 before:bottom-0 before:w-1 before:rounded-l-xl",
-                  isPos ? "before:bg-success" : "before:bg-danger"
-                )}
-                style={{ paddingLeft: "20px" }}
-              >
-                <div className="text-[10px] font-bold uppercase tracking-label text-text-dim mb-2.5">
-                  Vs Sageau SA
-                </div>
-                <div
-                  className={cn(
-                    "text-[30px] font-extrabold leading-none tracking-[-0.03em] tabular-nums mb-1",
-                    isPos ? "text-success" : "text-danger"
-                  )}
-                >
-                  {fmtPts(alert.ecart)}
-                </div>
-                <div className="text-[11.5px] text-text-dim tabular-nums">
-                  Sageau&nbsp;: {fmtPct(groupEvol)}
-                </div>
+            {/* Hypothèses — single-select persisté dans suivi.origine (migration 010) */}
+            <div className="mb-4">
+              <div className="text-[10.5px] font-semibold text-text-dim mb-2">
+                Hypothèse primaire
+                <span className="ml-2 font-normal text-text-dim/70 italic">
+                  (détails libres en commentaire / au retour de visite)
+                </span>
               </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {HYPOTHESES.map(({ key: hk, label, Icon, wide }) => {
+                  const isActive = currentOrigine === hk;
+                  return (
+                    <button
+                      key={hk}
+                      onClick={() => void handleHypotheseClick(hk)}
+                      disabled={busy}
+                      className={cn(
+                        "flex items-center gap-2 px-3 py-[7px] rounded-lg border-[1.5px] text-[11.5px] font-medium transition-all text-left",
+                        wide ? "col-span-2" : "",
+                        busy && "opacity-60 cursor-wait",
+                        isActive
+                          ? "bg-brand/[0.07] border-brand text-brand font-semibold"
+                          : "border-border text-text-muted hover:border-border/80 bg-surface"
+                      )}
+                    >
+                      <IconBadge
+                        Icon={Icon}
+                        bgCls={isActive ? "bg-brand/15" : "bg-background"}
+                        colorCls={isActive ? "text-brand" : "text-text-dim"}
+                      />
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Responsable — cf. SidePanel.tsx : la liste est vide tant qu'il
+                n'y a pas de suivi ; la 1re interaction crée le suivi et le
+                hook refetch ensuite les users pour peupler le dropdown. */}
+            <div>
+              <div className="text-[10.5px] font-semibold text-text-dim mb-2">
+                Responsable
+              </div>
+              <select
+                value={currentResponsableId ?? ""}
+                onChange={(e) => void handleResponsableChange(e.target.value)}
+                disabled={busy}
+                className="w-full px-3 py-2 rounded-lg border border-border bg-background text-[12.5px] text-text-primary outline-none cursor-pointer focus:border-brand focus:bg-surface font-sans disabled:opacity-50 disabled:cursor-wait"
+              >
+                <option value="">— Non assigné —</option>
+                {magasinUsers.map((u) => {
+                  const fullName =
+                    [u.prenom, u.nom].filter(Boolean).join(" ") || u.initiales;
+                  return (
+                    <option key={u.id} value={u.id}>
+                      {fullName}
+                      {u.role === "admin" ? " (admin)" : ""}
+                    </option>
+                  );
+                })}
+              </select>
             </div>
           </div>
 
-          {/* SECTION : QUALIFICATION — visible uniquement si suivi */}
-          {isSuivi && (
-            <div className="px-5 py-4 border-b border-border">
-              <div className="flex items-center gap-2 mb-3.5">
-                <div className="text-[10px] font-bold uppercase tracking-section text-brand">
-                  Qualification
-                </div>
-                {loading && (
-                  <Loader2 className="w-3 h-3 text-text-dim animate-spin" />
-                )}
-              </div>
+          {/* SECTION : ACTIVITÉ */}
+          <div className="px-5 py-4 bg-brand-surface">
+            <div className="text-[10px] font-bold uppercase tracking-section text-brand mb-3.5">
+              Activité
+            </div>
 
-              {/* Statut */}
-              <div className="mb-4">
-                <div className="text-[10.5px] font-semibold text-text-dim mb-2">Statut</div>
-                <div className="flex items-center gap-1.5">
-                  {STATUTS.map(({ key: sk, label, Icon, activeCls, iconBg, iconColor }) => {
-                    const isActive = currentStatut === sk;
-                    return (
-                      <button
-                        key={sk}
-                        onClick={() => handleStatutClick(sk)}
-                        disabled={pending || loading}
-                        className={cn(
-                          "flex-1 flex items-center justify-center gap-1.5 py-[7px] px-1 rounded-full border-[1.5px] text-[11.5px] font-medium transition-all",
-                          isActive
-                            ? activeCls
-                            : "border-border text-text-dim hover:border-border/80 hover:text-text-muted bg-surface",
-                          (pending || loading) && "opacity-50 cursor-wait",
-                        )}
-                      >
-                        <IconBadge
-                          Icon={Icon}
-                          bgCls={isActive ? iconBg : "bg-background"}
-                          colorCls={isActive ? iconColor : "text-text-dim"}
-                        />
-                        {label}
-                      </button>
-                    );
-                  })}
-                </div>
+            {/* Composer */}
+            <div className="flex items-start gap-2.5 mb-3.5">
+              <div className="w-[30px] h-[30px] rounded-full bg-brand flex items-center justify-center text-white text-[11px] font-bold flex-shrink-0">
+                {detail?.responsable?.initiales ?? "—"}
               </div>
-
-              {/* Hypothèses — single-select persisté dans suivi.origine (migration 010) */}
-              <div className="mb-4">
-                <div className="text-[10.5px] font-semibold text-text-dim mb-2">
-                  Hypothèse primaire
-                  <span className="ml-2 font-normal text-text-dim/70 italic">
-                    (détails libres en commentaire / au retour de visite)
-                  </span>
+              <div className="flex-1">
+                <textarea
+                  value={comment}
+                  onChange={(e) => setComment(e.target.value)}
+                  onKeyDown={(e) => {
+                    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") void handleSendComment();
+                  }}
+                  placeholder="Ajouter un commentaire…"
+                  disabled={busy}
+                  className="w-full px-3 py-2 rounded-lg border border-border bg-background text-[12.5px] text-text-muted resize-none h-16 outline-none focus:border-brand focus:bg-surface focus:text-text-primary font-sans transition-colors disabled:opacity-60"
+                />
+                <div className="flex justify-end mt-1.5">
+                  <button
+                    onClick={handleSendComment}
+                    disabled={!comment.trim() || busy}
+                    className="px-3.5 py-[5px] rounded-lg bg-brand text-white text-[12px] font-semibold hover:bg-brand/90 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    {busy ? "…" : "Envoyer"}
+                  </button>
                 </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {HYPOTHESES.map(({ key: hk, label, Icon, wide }) => {
-                    const isActive = currentOrigine === hk;
-                    return (
-                      <button
-                        key={hk}
-                        onClick={() => handleHypotheseClick(hk)}
-                        disabled={pending}
-                        className={cn(
-                          "flex items-center gap-2 px-3 py-[7px] rounded-lg border-[1.5px] text-[11.5px] font-medium transition-all text-left",
-                          wide ? "col-span-2" : "",
-                          pending && "opacity-60 cursor-wait",
-                          isActive
-                            ? "bg-brand/[0.07] border-brand text-brand font-semibold"
-                            : "border-border text-text-muted hover:border-border/80 bg-surface"
-                        )}
-                      >
-                        <IconBadge
-                          Icon={Icon}
-                          bgCls={isActive ? "bg-brand/15" : "bg-background"}
-                          colorCls={isActive ? "text-brand" : "text-text-dim"}
-                        />
-                        {label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Responsable */}
-              <div>
-                <div className="text-[10.5px] font-semibold text-text-dim mb-2">
-                  Responsable
-                </div>
-                <select
-                  value={currentResponsableId ?? ""}
-                  onChange={(e) => handleResponsableChange(e.target.value)}
-                  disabled={pending || loading}
-                  className="w-full px-3 py-2 rounded-lg border border-border bg-background text-[12.5px] text-text-primary outline-none cursor-pointer focus:border-brand focus:bg-surface font-sans disabled:opacity-50 disabled:cursor-wait"
-                >
-                  <option value="">— Non assigné —</option>
-                  {magasinUsers.map((u) => {
-                    const fullName =
-                      [u.prenom, u.nom].filter(Boolean).join(" ") || u.initiales;
-                    return (
-                      <option key={u.id} value={u.id}>
-                        {fullName}
-                        {u.role === "admin" ? " (admin)" : ""}
-                      </option>
-                    );
-                  })}
-                </select>
               </div>
             </div>
-          )}
 
-          {/* SECTION : ACTIVITÉ — visible uniquement si suivi */}
-          {isSuivi && (
-            <div className="px-5 py-4 bg-brand-surface">
-              <div className="text-[10px] font-bold uppercase tracking-section text-brand mb-3.5">
-                Activité
+            {/* Log activité */}
+            {!suiviId ? (
+              <div className="text-[12px] text-text-dim text-center py-4 italic">
+                L&apos;activité apparaîtra dès la 1<sup>re</sup> interaction
               </div>
-
-              {/* Composer */}
-              <div className="flex items-start gap-2.5 mb-3.5">
-                <div className="w-[30px] h-[30px] rounded-full bg-brand flex items-center justify-center text-white text-[11px] font-bold flex-shrink-0">
-                  {detail?.responsable?.initiales ?? "—"}
-                </div>
-                <div className="flex-1">
-                  <textarea
-                    value={comment}
-                    onChange={(e) => setComment(e.target.value)}
-                    onKeyDown={(e) => {
-                      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") void handleSendComment();
-                    }}
-                    placeholder="Ajouter un commentaire…"
-                    disabled={pending}
-                    className="w-full px-3 py-2 rounded-lg border border-border bg-background text-[12.5px] text-text-muted resize-none h-16 outline-none focus:border-brand focus:bg-surface focus:text-text-primary font-sans transition-colors disabled:opacity-60"
-                  />
-                  <div className="flex justify-end mt-1.5">
-                    <button
-                      onClick={handleSendComment}
-                      disabled={!comment.trim() || pending}
-                      className="px-3.5 py-[5px] rounded-lg bg-brand text-white text-[12px] font-semibold hover:bg-brand/90 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                    >
-                      {pending ? "…" : "Envoyer"}
-                    </button>
-                  </div>
-                </div>
+            ) : loading ? (
+              <div className="text-[12px] text-text-dim text-center py-4 italic">
+                Chargement de l&apos;activité…
               </div>
-
-              {/* Log activité */}
-              {loading ? (
-                <div className="text-[12px] text-text-dim text-center py-4 italic">
-                  Chargement de l&apos;activité…
-                </div>
-              ) : activity.length === 0 ? (
-                <div className="text-[12px] text-text-dim text-center py-4 italic">
-                  Aucune activité pour l&apos;instant
-                </div>
-              ) : (
-                <div className="flex flex-col gap-3">
-                  {activity.map((a) => (
-                    <ActivityItem key={a.id} row={a} />
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
+            ) : activity.length === 0 ? (
+              <div className="text-[12px] text-text-dim text-center py-4 italic">
+                Aucune activité pour l&apos;instant
+              </div>
+            ) : (
+              <div className="flex flex-col gap-3">
+                {activity.map((a) => (
+                  <ActivityItem key={a.id} row={a} />
+                ))}
+              </div>
+            )}
+          </div>
 
         </div>
       </div>
@@ -530,7 +543,7 @@ export default function AutresUSidePanel({
         primaryLabel="Valider la visite"
         onClose={() => setResoluModalOpen(false)}
         onConfirm={handleResolve}
-        submitting={pending}
+        submitting={pending || creating}
       />
     </>
   );

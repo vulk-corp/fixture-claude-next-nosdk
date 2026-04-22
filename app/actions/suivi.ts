@@ -163,6 +163,23 @@ interface CreateSuiviParams {
   caEnJeu: number;
   evol: number;
   ecart: number;
+
+  // ─── Patch initial (Lot 6 — option A auto-create) ─────────────────────────
+  // Optionnels : quand le SidePanel détecte que l'user interagit avant d'avoir
+  // cliqué "Suivre" (ex: clic statut/origine/responsable ou envoi d'un
+  // commentaire), il passe les valeurs directement à la création du suivi
+  // plutôt que de faire create + update(×N) séparément. Garantit un seul
+  // round-trip BDD et un activity log propre (pas de changements successifs
+  // juste pour configurer l'état initial).
+  //
+  // NB : si `initialResponsableId` est undefined, on laisse
+  // `resolveDefaultResponsable()` décider (directeur du magasin ou null).
+  // Si `null` est explicitement passé, on force "non assigné" (écrase l'auto).
+  initialStatut?: SuiviStatut;
+  initialOrigine?: SuiviOrigine | null;
+  initialResponsableId?: string | null;
+  initialResolvedSummary?: string;
+  initialComment?: string;
 }
 
 /**
@@ -235,12 +252,26 @@ async function resolveDefaultResponsable(
  * Crée un suivi depuis une tendance. On résout magasin_id via le nom.
  * Si un suivi actif existe déjà pour le même (magasin, secteur, famille),
  * on retourne son id sans en créer un nouveau (idempotent + garde-fou BDD).
+ *
+ * Lot 6 — option A auto-create : accepte un patch initial (statut / origine /
+ * responsable / resolved_summary / commentaire) pour que la 1re interaction
+ * utilisateur dans le SidePanel (avant clic explicite "Suivre") persiste
+ * directement ces valeurs au lieu de faire INSERT + UPDATE(×N) séparés.
  */
 export async function createSuiviFromTendance(
   params: CreateSuiviParams,
 ): Promise<ActionResult<{ suiviId: string; already: boolean }>> {
   const auth = await assertRole(["admin", "directeur"]);
   if (!auth.ok) return err(auth.error);
+
+  // Validation du patch initial (même règle que updateSuiviStatut) :
+  // un statut='resolu' sans resolved_summary n'a pas de sens métier.
+  if (params.initialStatut === "resolu") {
+    const summary = (params.initialResolvedSummary ?? "").trim();
+    if (!summary) {
+      return err("Un résumé d'action est requis pour clôturer un suivi.");
+    }
+  }
 
   const sb = await createClient();
 
@@ -275,16 +306,21 @@ export async function createSuiviFromTendance(
     return ok({ suiviId: existing[0].id, already: true });
   }
 
-  // 3. Résoudre le responsable par défaut
-  //    Règle métier : directeur du magasin (pas le créateur) — permet qu'un
-  //    admin groupement qui "suit" une tendance pour un magasin déclenche
-  //    automatiquement une tâche attribuée au directeur de ce magasin, pas
-  //    à lui-même. Si aucun directeur identifié → null (non assigné) ; le
-  //    caller réassignera manuellement depuis le dropdown.
-  const defaultResponsableId = await resolveDefaultResponsable(magasin.id);
+  // 3. Résoudre le responsable : si le caller a explicitement fourni
+  //    `initialResponsableId` (même avec la valeur null), on l'utilise ;
+  //    sinon on retombe sur la règle métier "directeur du magasin".
+  //    NB: on distingue `undefined` (pas de patch) de `null` (patch = non
+  //    assigné explicite) — sans ça, impossible d'écraser l'auto-assign.
+  const hasExplicitResponsable =
+    Object.prototype.hasOwnProperty.call(params, "initialResponsableId");
+  const responsableId = hasExplicitResponsable
+    ? params.initialResponsableId ?? null
+    : await resolveDefaultResponsable(magasin.id);
 
-  // 4. INSERT
-  const payload = {
+  // 4. INSERT — intègre le patch initial si présent.
+  //    Défauts BDD : statut='en_attente', origine=NULL, resolved_summary=NULL.
+  const initialStatut = params.initialStatut ?? "en_attente";
+  const payload: Record<string, unknown> = {
     magasin_id: magasin.id,
     filiere: params.filiere,
     secteur: params.secteur,
@@ -295,8 +331,15 @@ export async function createSuiviFromTendance(
     evol: params.evol,
     ecart: params.ecart,
     created_by: auth.userId,
-    responsable_id: defaultResponsableId,
+    responsable_id: responsableId,
+    statut: initialStatut,
   };
+  if (params.initialOrigine !== undefined) {
+    payload.origine = params.initialOrigine;
+  }
+  if (initialStatut === "resolu" && params.initialResolvedSummary) {
+    payload.resolved_summary = params.initialResolvedSummary.trim();
+  }
 
   // Cast forcé pour contourner l'inférence `never` du client typé
   const sbMut = sb as unknown as { from: (t: string) => { insert: (p: unknown) => { select: (c: string) => { single: () => Promise<{ data: unknown; error: { message: string } | null }> } } } };
@@ -308,11 +351,53 @@ export async function createSuiviFromTendance(
   if (error) return err(error.message);
   if (!data) return err("Insertion sans retour");
 
+  const suiviId = data.id;
+
+  // 5. Commentaire initial (optionnel) : insertion directe dans suivi_activite
+  //    avec type='comment'. On inline la logique plutôt que d'appeler
+  //    addSuiviComment() pour éviter une 2e passe d'auth + la cascade
+  //    d'assertions déjà faites ici.
+  if (params.initialComment && params.initialComment.trim().length > 0) {
+    const content = params.initialComment.trim().slice(0, 5000);
+
+    const { data: profile } = unwrap<{ nom: string | null; prenom: string | null }>(
+      await sb
+        .from("profiles")
+        .select("nom, prenom")
+        .eq("id", auth.userId)
+        .single(),
+    );
+
+    const authorName =
+      [profile?.prenom, profile?.nom].filter(Boolean).join(" ").trim() || "Inconnu";
+
+    const activityPayload = {
+      suivi_id: suiviId,
+      type: "comment" as const,
+      content,
+      author_id: auth.userId,
+      author_name: authorName,
+    };
+
+    const { error: actErr } = await sbMut
+      .from("suivi_activite")
+      .insert(activityPayload)
+      .select("id")
+      .single();
+
+    // On ne bloque pas la création si l'activity log échoue — on log + continue.
+    // Le suivi est créé, le user peut retaper son commentaire. C'est moins
+    // pire que de laisser un suivi fantôme non lié au flow utilisateur.
+    if (actErr) {
+      console.error("[createSuiviFromTendance] initialComment insert failed:", actErr);
+    }
+  }
+
   revalidatePath("/suivi");
   revalidatePath("/tendances");
   revalidatePath("/autres-u");
 
-  return ok({ suiviId: data.id, already: false });
+  return ok({ suiviId, already: false });
 }
 
 /**

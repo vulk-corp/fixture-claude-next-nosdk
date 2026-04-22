@@ -10,6 +10,7 @@ import { MAGASINS_EXTERNES_DEFAULT } from "@/lib/data/calculations";
 import { recomputeAutresUAction } from "@/app/(app)/actions";
 import { createSuiviFromTendance, retirerSuivi, getSuivi } from "@/app/actions/suivi";
 import { humanizeSuiviError } from "@/lib/data/suivi-errors";
+import type { SuiviInitialPatch } from "@/lib/types/suivi-panel";
 import { useSeuils } from "@/lib/hooks/useSeuils";
 import WeekPicker from "@/components/ui/WeekPicker";
 import KpiCard from "@/components/dashboard/KpiCard";
@@ -258,7 +259,12 @@ export default function AutresUView({ data: initialData, weeks, dateRange, fresh
   // humanizeSuiviError est maintenant importé depuis lib/data/suivi-errors.ts
   // (factorisé avec TendancesView et le hook useSuiviPanel).
 
-  async function toggleSuivi(key: string) {
+  /**
+   * Toggle suivi pour une alerte. En création, accepte un patch initial
+   * (Lot 6 — option A) pour persister la 1re interaction UI directement
+   * à l'INSERT. Cf. TendancesView pour le détail du pattern.
+   */
+  async function toggleSuivi(key: string, initialPatch?: SuiviInitialPatch) {
     // Debounce : ignore les clics pendant qu'une mutation est en cours sur cette clé
     if (pendingKey === key) return;
 
@@ -266,6 +272,7 @@ export default function AutresUView({ data: initialData, weeks, dateRange, fresh
 
     if (existingId) {
       // ─── Retirer du suivi ─ check responsable → modal ou direct ─────────
+      // `initialPatch` est ignoré en mode retirer (ne s'applique qu'à la création).
       const detail = await getSuivi(existingId);
       if ("error" in detail) {
         console.error("[AutresUView] getSuivi pre-retirer:", detail.error);
@@ -298,6 +305,15 @@ export default function AutresUView({ data: initialData, weeks, dateRange, fresh
           caEnJeu:      a.caEnJeu,
           evol:         a.evol,
           ecart:        a.ecart,
+          // Patch initial transmis depuis AutresUSidePanel (option A) ou vide
+          // pour un simple clic sur "Suivre".
+          initialStatut:          initialPatch?.statut,
+          initialOrigine:         initialPatch?.origine,
+          ...(initialPatch && "responsableId" in initialPatch
+            ? { initialResponsableId: initialPatch.responsableId }
+            : {}),
+          initialResolvedSummary: initialPatch?.resolvedSummary,
+          initialComment:         initialPatch?.comment,
         });
         if ("error" in res) {
           console.error("[AutresUView] createSuivi:", res.error);
