@@ -1,0 +1,393 @@
+"use server";
+
+// ============================================================
+// Server Actions — Suivi des tendances
+// ============================================================
+// Convention choisie (différente de seuils.ts / users.ts) :
+// on utilise le client SESSION pour les mutations afin que `auth.uid()`
+// soit propagé dans les triggers Postgres (log automatique de l'auteur
+// dans suivi_activite). La RLS définie dans la migration 006 sert de
+// garde-fou : un directeur ne peut modifier que les suivis de ses magasins.
+// On utilise malgré tout `assertRole` pour vérifier la cohérence rôle + actif.
+// ============================================================
+
+import { revalidatePath } from "next/cache";
+import { createClient } from "@/lib/supabase/server";
+import { assertRole } from "@/lib/auth/assert-role";
+import type {
+  SuiviStatut,
+  SuiviOrigine,
+  SuiviRow,
+  SuiviActiviteRow,
+  VSuiviRow,
+} from "@/lib/types/database";
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+type ActionError = { error: string };
+type ActionOk<T> = { ok: true; data: T };
+type ActionResult<T> = ActionOk<T> | ActionError;
+
+function err(msg: string): ActionError {
+  return { error: msg };
+}
+
+function ok<T>(data: T): ActionOk<T> {
+  return { ok: true, data };
+}
+
+// Helper : extrait data/error en contournant les inférences `never`
+// du client générique (même pattern que seuils.ts).
+function unwrap<T>(result: {
+  data: unknown;
+  error: { message: string } | null;
+}): { data: T | null; error: { message: string } | null } {
+  return result as unknown as {
+    data: T | null;
+    error: { message: string } | null;
+  };
+}
+
+// Clé composite utilisée côté UI : magasin||secteur||famille_caisse
+// (cohérent avec alertKey() dans lib/data/types.ts)
+// NB : non exportée — dans un fichier "use server", Next.js 15 exige que
+// toute fonction exportée soit async. Helper interne uniquement.
+function buildSuiviKey(
+  magasin: string,
+  secteur: string | null,
+  famille_caisse: string,
+): string {
+  return `${magasin}||${secteur ?? ""}||${famille_caisse}`;
+}
+
+// ─── Lecture ──────────────────────────────────────────────────────────────────
+
+/**
+ * Liste tous les suivis visibles par l'utilisateur courant.
+ * RLS filtre automatiquement :
+ *  - admin : tous les suivis
+ *  - directeur : uniquement les suivis de ses magasins (user_magasins)
+ */
+export async function listSuivis(): Promise<ActionResult<VSuiviRow[]>> {
+  const auth = await assertRole(["admin", "directeur"]);
+  if (!auth.ok) return err(auth.error);
+
+  const sb = await createClient();
+  const { data, error } = unwrap<VSuiviRow[]>(
+    await sb.from("v_suivi").select("*").order("updated_at", { ascending: false }),
+  );
+
+  if (error) return err(error.message);
+  return ok(data ?? []);
+}
+
+/**
+ * Liste les activités d'un suivi donné, chronologiquement.
+ */
+export async function listSuiviActivite(
+  suiviId: string,
+): Promise<ActionResult<SuiviActiviteRow[]>> {
+  const auth = await assertRole(["admin", "directeur"]);
+  if (!auth.ok) return err(auth.error);
+
+  const sb = await createClient();
+  const { data, error } = unwrap<SuiviActiviteRow[]>(
+    await sb
+      .from("suivi_activite")
+      .select("*")
+      .eq("suivi_id", suiviId)
+      .order("created_at", { ascending: true }),
+  );
+
+  if (error) return err(error.message);
+  return ok(data ?? []);
+}
+
+/**
+ * Retourne la map des suivis actifs (en_attente + en_cours) indexée par
+ * clé composite "magasin||secteur||famille_caisse" → suiviId.
+ * Utile pour TendancesView (bouton Suivre/Suivi) et SuiviView.
+ *
+ * IMPORTANT : on utilise `magasins.nom_uperf` comme nom du magasin dans la
+ * clé, car la source côté UI (TendanceAlert.magasin, depuis ca_data.magasin)
+ * est la version UPerf majuscule. Utiliser magasin_nom humain (comme la vue
+ * v_suivi le fait) casserait le matching avec alertKey() côté TendancesView.
+ * Fallback sur magasins.nom si nom_uperf est NULL (ne devrait pas arriver
+ * pour les 13 magasins seed, mais garde-fou).
+ */
+export async function listActiveSuivisKeys(): Promise<
+  ActionResult<Record<string, string>>
+> {
+  const auth = await assertRole(["admin", "directeur"]);
+  if (!auth.ok) return err(auth.error);
+
+  const sb = await createClient();
+  const { data, error } = unwrap<
+    Array<{
+      id: string;
+      secteur: string | null;
+      famille_caisse: string;
+      magasins: { nom: string; nom_uperf: string | null } | null;
+    }>
+  >(
+    await sb
+      .from("suivi")
+      .select("id, secteur, famille_caisse, magasins!inner(nom, nom_uperf)")
+      .in("statut", ["en_attente", "en_cours"]),
+  );
+
+  if (error) return err(error.message);
+
+  const map: Record<string, string> = {};
+  for (const row of data ?? []) {
+    const magasinName = row.magasins?.nom_uperf ?? row.magasins?.nom;
+    if (!magasinName) continue;
+    map[buildSuiviKey(magasinName, row.secteur, row.famille_caisse)] = row.id;
+  }
+  return ok(map);
+}
+
+// ─── Mutations ────────────────────────────────────────────────────────────────
+
+interface CreateSuiviParams {
+  magasinNom: string;              // nom tel qu'affiché dans TendanceAlert.magasin
+  filiere: string | null;
+  secteur: string | null;
+  familleCaisse: string;
+  tag: "court" | "long" | "both";
+  streak: number;
+  caEnJeu: number;
+  evol: number;
+  ecart: number;
+}
+
+/**
+ * Crée un suivi depuis une tendance. On résout magasin_id via le nom.
+ * Si un suivi actif existe déjà pour le même (magasin, secteur, famille),
+ * on retourne son id sans en créer un nouveau (idempotent + garde-fou BDD).
+ */
+export async function createSuiviFromTendance(
+  params: CreateSuiviParams,
+): Promise<ActionResult<{ suiviId: string; already: boolean }>> {
+  const auth = await assertRole(["admin", "directeur"]);
+  if (!auth.ok) return err(auth.error);
+
+  const sb = await createClient();
+
+  // 1. Résoudre magasin_id depuis le nom.
+  //    Le nom fourni peut être la version "humaine" (magasins.nom)
+  //    ou la version UPerf MAJUSCULE (magasins.nom_uperf) selon la source CA.
+  //    → on cherche sur les 2 colonnes en OR.
+  const { data: magasins, error: magErr } = unwrap<{ id: string }[]>(
+    await sb
+      .from("magasins")
+      .select("id")
+      .or(`nom.eq.${params.magasinNom},nom_uperf.eq.${params.magasinNom}`)
+      .limit(1),
+  );
+  if (magErr) return err(`Recherche magasin : ${magErr.message}`);
+  const magasin = magasins && magasins[0];
+  if (!magasin) return err(`Magasin introuvable : ${params.magasinNom}`);
+
+  // 2. Vérifier un suivi actif existant
+  const { data: existing } = unwrap<{ id: string }[]>(
+    await sb
+      .from("suivi")
+      .select("id")
+      .eq("magasin_id", magasin.id)
+      .eq("famille_caisse", params.familleCaisse)
+      .in("statut", ["en_attente", "en_cours"])
+      .limit(1),
+  );
+  // NB: on n'applique pas eq sur secteur ici car l'index partiel utilise
+  // COALESCE(secteur,'') — on laisse la BDD rejeter en cas de doublon réel.
+  if (existing && existing.length > 0) {
+    return ok({ suiviId: existing[0].id, already: true });
+  }
+
+  // 3. INSERT
+  const payload = {
+    magasin_id: magasin.id,
+    filiere: params.filiere,
+    secteur: params.secteur,
+    famille_caisse: params.familleCaisse,
+    tag: params.tag,
+    streak: params.streak,
+    ca_en_jeu: params.caEnJeu,
+    evol: params.evol,
+    ecart: params.ecart,
+    created_by: auth.userId,
+  };
+
+  // Cast forcé pour contourner l'inférence `never` du client typé
+  const sbMut = sb as unknown as { from: (t: string) => { insert: (p: unknown) => { select: (c: string) => { single: () => Promise<{ data: unknown; error: { message: string } | null }> } } } };
+
+  const { data, error } = unwrap<{ id: string }>(
+    await sbMut.from("suivi").insert(payload).select("id").single(),
+  );
+
+  if (error) return err(error.message);
+  if (!data) return err("Insertion sans retour");
+
+  revalidatePath("/suivi");
+  revalidatePath("/tendances");
+  revalidatePath("/autres-u");
+
+  return ok({ suiviId: data.id, already: false });
+}
+
+/**
+ * Retire un suivi : passe en statut 'ignore' (soft-delete).
+ * On conserve la ligne et son historique d'activité — utile pour traçabilité
+ * et pour permettre à l'admin de voir l'historique même après retrait.
+ */
+export async function retirerSuivi(suiviId: string): Promise<ActionResult<null>> {
+  return updateSuiviStatut({ suiviId, statut: "ignore" });
+}
+
+interface UpdateStatutParams {
+  suiviId: string;
+  statut: SuiviStatut;
+  resolvedSummary?: string;
+}
+
+/**
+ * Change le statut d'un suivi. Si 'resolu', le champ resolvedSummary est
+ * OBLIGATOIRE (fil rouge : "qu'as-tu fait ?" / rendre compte).
+ */
+export async function updateSuiviStatut(
+  params: UpdateStatutParams,
+): Promise<ActionResult<null>> {
+  const auth = await assertRole(["admin", "directeur"]);
+  if (!auth.ok) return err(auth.error);
+
+  if (params.statut === "resolu") {
+    const summary = (params.resolvedSummary ?? "").trim();
+    if (!summary) {
+      return err("Un résumé d'action est requis pour clôturer un suivi.");
+    }
+  }
+
+  const patch: Record<string, unknown> = { statut: params.statut };
+  if (params.statut === "resolu" && params.resolvedSummary) {
+    patch.resolved_summary = params.resolvedSummary.trim();
+  }
+
+  const sb = await createClient();
+  const sbMut = sb as unknown as { from: (t: string) => { update: (p: unknown) => { eq: (c: string, v: string) => Promise<{ error: { message: string } | null }> } } };
+
+  const { error } = await sbMut.from("suivi").update(patch).eq("id", params.suiviId);
+
+  if (error) return err(error.message);
+
+  // Le changement de statut peut rendre un suivi invisible côté UI :
+  //   - 'ignore' et 'resolu' sortent de listActiveSuivisKeys (filtrée sur
+  //     'en_attente' + 'en_cours'), donc le bouton Suivre/Suivi dans
+  //     /tendances et /autres-u doit repasser en "Suivre".
+  // On revalide les 3 chemins pour garder l'UI cohérente.
+  revalidatePath("/suivi");
+  revalidatePath("/tendances");
+  revalidatePath("/autres-u");
+  return ok(null);
+}
+
+/**
+ * Change l'origine d'un suivi (single-select).
+ * Passer `null` supprime l'origine.
+ */
+export async function updateSuiviOrigine(params: {
+  suiviId: string;
+  origine: SuiviOrigine | null;
+}): Promise<ActionResult<null>> {
+  const auth = await assertRole(["admin", "directeur"]);
+  if (!auth.ok) return err(auth.error);
+
+  const sb = await createClient();
+  const sbMut = sb as unknown as { from: (t: string) => { update: (p: unknown) => { eq: (c: string, v: string) => Promise<{ error: { message: string } | null }> } } };
+
+  const { error } = await sbMut
+    .from("suivi")
+    .update({ origine: params.origine })
+    .eq("id", params.suiviId);
+
+  if (error) return err(error.message);
+
+  revalidatePath("/suivi");
+  return ok(null);
+}
+
+/**
+ * Change le responsable d'un suivi.
+ * responsableId peut être null pour "désassigner".
+ */
+export async function updateSuiviResponsable(params: {
+  suiviId: string;
+  responsableId: string | null;
+}): Promise<ActionResult<null>> {
+  const auth = await assertRole(["admin", "directeur"]);
+  if (!auth.ok) return err(auth.error);
+
+  const sb = await createClient();
+  const sbMut = sb as unknown as { from: (t: string) => { update: (p: unknown) => { eq: (c: string, v: string) => Promise<{ error: { message: string } | null }> } } };
+
+  const { error } = await sbMut
+    .from("suivi")
+    .update({ responsable_id: params.responsableId })
+    .eq("id", params.suiviId);
+
+  if (error) return err(error.message);
+
+  revalidatePath("/suivi");
+  return ok(null);
+}
+
+/**
+ * Ajoute un commentaire au fil d'activité d'un suivi.
+ * Utilise INSERT explicite (type='comment') — différent du trigger
+ * qui gère les changements d'état automatiquement.
+ */
+export async function addSuiviComment(params: {
+  suiviId: string;
+  content: string;
+}): Promise<ActionResult<SuiviActiviteRow>> {
+  const auth = await assertRole(["admin", "directeur"]);
+  if (!auth.ok) return err(auth.error);
+
+  const content = params.content.trim();
+  if (!content) return err("Le commentaire est vide.");
+  if (content.length > 5000) return err("Commentaire trop long (max 5000 caractères).");
+
+  const sb = await createClient();
+
+  // Récupérer nom + prénom pour dénormaliser author_name
+  const { data: profile } = unwrap<{ nom: string | null; prenom: string | null }>(
+    await sb
+      .from("profiles")
+      .select("nom, prenom")
+      .eq("id", auth.userId)
+      .single(),
+  );
+
+  const authorName =
+    [profile?.prenom, profile?.nom].filter(Boolean).join(" ").trim() || "Inconnu";
+
+  const payload = {
+    suivi_id: params.suiviId,
+    type: "comment" as const,
+    content,
+    author_id: auth.userId,
+    author_name: authorName,
+  };
+
+  const sbMut = sb as unknown as { from: (t: string) => { insert: (p: unknown) => { select: (c: string) => { single: () => Promise<{ data: unknown; error: { message: string } | null }> } } } };
+
+  const { data, error } = unwrap<SuiviActiviteRow>(
+    await sbMut.from("suivi_activite").insert(payload).select("*").single(),
+  );
+
+  if (error) return err(error.message);
+  if (!data) return err("Insertion sans retour");
+
+  revalidatePath("/suivi");
+  return ok(data);
+}

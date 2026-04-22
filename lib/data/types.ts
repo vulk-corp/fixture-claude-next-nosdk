@@ -175,6 +175,7 @@ export interface SuiviActivite {
 }
 
 export interface SuiviItem {
+  id?: string;                   // UUID BDD (optionnel pour compat mock)
   key: string;                   // `magasin||secteur||famille_caisse`
   magasin: string;
   filiere: string | null;
