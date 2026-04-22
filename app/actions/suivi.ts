@@ -97,7 +97,9 @@ export async function listSuiviActivite(
       .from("suivi_activite")
       .select("*")
       .eq("suivi_id", suiviId)
-      .order("created_at", { ascending: true }),
+      // Ordre anti-chronologique : on affiche le plus récent en haut
+      // (même logique que Slack/Jira/Linear sur les threads d'activité).
+      .order("created_at", { ascending: false }),
   );
 
   if (error) return err(error.message);

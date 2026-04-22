@@ -264,8 +264,9 @@ export function useSuiviPanel(
           toast.error(humanizeSuiviError(res.error, "commentaire"));
           return;
         }
-        // Append optimiste côté UI (la row renvoyée inclut id + created_at serveur)
-        setActivity((prev) => [...prev, res.data]);
+        // Prepend optimiste côté UI : la liste est en ordre anti-chronologique
+        // (le plus récent en haut), donc le nouveau commentaire s'insère en tête.
+        setActivity((prev) => [res.data, ...prev]);
       } finally {
         setPending(false);
       }
