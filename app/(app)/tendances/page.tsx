@@ -3,7 +3,6 @@ import { getAllCaData } from "@/lib/data/ca-repository";
 import { computeCombinedTendances, getWeeks2026, formatDateRange } from "@/lib/data/tendancesCalculations";
 import { getSeuils } from "@/app/actions/seuils";
 import { requireRole } from "@/lib/auth/require-role";
-import { getUserMagasinsScope } from "@/lib/auth/scope";
 import { getFreshnessState } from "@/lib/data/freshness";
 import { listActiveSuivisKeys } from "@/app/actions/suivi";
 import TendancesView from "@/components/tendances/TendancesView";
@@ -15,12 +14,11 @@ interface PageProps {
 export default async function TendancesPage({ searchParams }: PageProps) {
   const { profile } = await requireRole(["admin", "directeur"]);
   const params  = await searchParams;
-  const [rawData, seuils, freshness, suivisKeysRes, scope] = await Promise.all([
+  const [rawData, seuils, freshness, suivisKeysRes] = await Promise.all([
     getAllCaData(),
     getSeuils(),
     getFreshnessState(),
     listActiveSuivisKeys(),
-    getUserMagasinsScope(profile.id, profile.role),
   ]);
 
   const weeks      = getWeeks2026(rawData);
@@ -49,8 +47,6 @@ export default async function TendancesPage({ searchParams }: PageProps) {
         canImport={canImport}
         initialSuivisKeys={initialSuivisKeys}
         currentUserId={profile.id}
-        scopeUperfNames={scope?.uperfNames ?? null}
-        scopeHumanCount={scope?.humanNames.length ?? 0}
       />
     </Suspense>
   );
