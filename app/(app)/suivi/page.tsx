@@ -4,6 +4,8 @@ import { getWeeks2026, formatDateRange } from "@/lib/data/tendancesCalculations"
 import { computeDashboard } from "@/lib/data/calculations";
 import { requireRole } from "@/lib/auth/require-role";
 import { getFreshnessState } from "@/lib/data/freshness";
+import { listSuivis } from "@/app/actions/suivi";
+import { mapVSuivisToSuiviItems } from "@/lib/data/suivi-mapper";
 import SuiviView from "@/components/suivi/SuiviView";
 
 interface PageProps {
@@ -13,9 +15,10 @@ interface PageProps {
 export default async function SuiviPage({ searchParams }: PageProps) {
   const { profile } = await requireRole(["admin", "directeur"]);
   const params  = await searchParams;
-  const [rawData, freshness] = await Promise.all([
+  const [rawData, freshness, suivisRes] = await Promise.all([
     getAllCaData(),
     getFreshnessState(),
+    listSuivis(),
   ]);
 
   const weeks      = getWeeks2026(rawData);
@@ -30,6 +33,9 @@ export default async function SuiviPage({ searchParams }: PageProps) {
 
   const canImport = profile.role === "admin";
 
+  // En cas d'erreur RLS ou réseau, on affiche une liste vide plutôt que de casser la page.
+  const initialSuivis = "ok" in suivisRes ? mapVSuivisToSuiviItems(suivisRes.data) : [];
+
   return (
     <SuiviView
       weeks={weeks}
@@ -37,6 +43,7 @@ export default async function SuiviPage({ searchParams }: PageProps) {
       dateRange={dateRange}
       freshness={freshness}
       canImport={canImport}
+      initialSuivis={initialSuivis}
     />
   );
 }

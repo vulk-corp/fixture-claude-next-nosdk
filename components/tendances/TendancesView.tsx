@@ -1,13 +1,14 @@
 "use client";
 
-import { useState, useMemo, useEffect, useRef } from "react";
-import { useSearchParams } from "next/navigation";
+import { useState, useMemo, useEffect, useRef, useTransition } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Info, TrendingDown, TrendingUp, Bookmark, BookmarkCheck, Search, X } from "lucide-react";
 import { Suspense } from "react";
 import type { TendancesData, TendanceAlert } from "@/lib/data/types";
 import { alertKey } from "@/lib/data/types";
 import { formatMagasin, fmtPct, fmtPts, fmtEur } from "@/lib/data/tendancesCalculations";
 import { recomputeTendancesAction } from "@/app/(app)/actions";
+import { createSuiviFromTendance, retirerSuivi } from "@/app/actions/suivi";
 import { useSeuils } from "@/lib/hooks/useSeuils";
 import WeekPicker from "@/components/ui/WeekPicker";
 import KpiCard from "@/components/dashboard/KpiCard";
@@ -30,6 +31,8 @@ interface Props {
   showMethodologie?: boolean;
   freshness: FreshnessState;
   canImport: boolean;
+  /** Map clé composite "magasin||secteur||famille_caisse" → suiviId (suivis actifs uniquement) */
+  initialSuivisKeys: Record<string, string>;
 }
 
 // ─── Methodologie Modal ──────────────────────────────────────────────────────
@@ -70,7 +73,8 @@ function MethodologieModal({ onClose }: { onClose: () => void }) {
 }
 
 // ─── Composant principal ──────────────────────────────────────────────────────
-export default function TendancesView({ data: initialData, weeks, dateRange, freshness, canImport }: Props) {
+export default function TendancesView({ data: initialData, weeks, dateRange, freshness, canImport, initialSuivisKeys }: Props) {
+  const router = useRouter();
   // Recalcul via Server Action quand les seuils changent (lus depuis localStorage)
   const seuils = useSeuils();
   const [data, setData] = useState<TendancesData>(initialData);
@@ -113,15 +117,69 @@ export default function TendancesView({ data: initialData, weeks, dateRange, fre
 
   // UI state
   const [selectedAlert, setSelectedAlert] = useState<TendanceAlert | null>(null);
-  const [suivis, setSuivis]               = useState<Set<string>>(new Set());
+  // Map clé composite → suiviId (suivis actifs). Hydratée depuis la BDD via le RSC.
+  const [suivisMap, setSuivisMap]         = useState<Map<string, string>>(
+    () => new Map(Object.entries(initialSuivisKeys)),
+  );
+  // Set dérivé pour les `has()` et la compatibilité SidePanel (qui attend Set<string>)
+  const suivis = useMemo(() => new Set(suivisMap.keys()), [suivisMap]);
+  const [pendingKey, setPendingKey]       = useState<string | null>(null);
+  const [, startTransition]               = useTransition();
   const [showMethodo, setShowMethodo]     = useState(false);
 
-  function toggleSuivi(key: string) {
-    setSuivis((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key); else next.add(key);
-      return next;
-    });
+  async function toggleSuivi(key: string) {
+    // Debounce : ignore les clics pendant qu'une mutation est en cours sur cette clé
+    if (pendingKey === key) return;
+
+    const existingId = suivisMap.get(key);
+
+    if (existingId) {
+      // ─── Retirer du suivi (soft-delete : statut = 'ignore') ─────────────
+      setPendingKey(key);
+      try {
+        const res = await retirerSuivi(existingId);
+        if ("error" in res) {
+          console.error("[TendancesView] retirerSuivi:", res.error);
+          return;
+        }
+        setSuivisMap((prev) => {
+          const next = new Map(prev);
+          next.delete(key);
+          return next;
+        });
+        // Revalidation serveur (side effect sur /suivi si la page est en cache)
+        startTransition(() => router.refresh());
+      } finally {
+        setPendingKey(null);
+      }
+    } else {
+      // ─── Créer un suivi depuis l'alerte ─────────────────────────────────
+      const alert = alerts.find((a) => alertKey(a) === key);
+      if (!alert) return;
+
+      setPendingKey(key);
+      try {
+        const res = await createSuiviFromTendance({
+          magasinNom:   alert.magasin,
+          filiere:      alert.filiere,
+          secteur:      alert.secteur,
+          familleCaisse: alert.famille_caisse,
+          tag:          alert.tag,
+          streak:       alert.streak,
+          caEnJeu:      alert.caEnJeu,
+          evol:         alert.evol,
+          ecart:        alert.ecart,
+        });
+        if ("error" in res) {
+          console.error("[TendancesView] createSuivi:", res.error);
+          return;
+        }
+        setSuivisMap((prev) => new Map(prev).set(key, res.data.suiviId));
+        startTransition(() => router.refresh());
+      } finally {
+        setPendingKey(null);
+      }
+    }
   }
 
   // Filtrage
@@ -366,8 +424,10 @@ export default function TendancesView({ data: initialData, weeks, dateRange, fre
                 <div className="flex justify-end" onClick={(e) => e.stopPropagation()}>
                   <button
                     onClick={() => toggleSuivi(key)}
+                    disabled={pendingKey === key}
                     className={cn(
                       "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-bold transition-all whitespace-nowrap",
+                      pendingKey === key && "opacity-60 cursor-wait",
                       isSuivi
                         ? "bg-info-light text-info"
                         : "bg-surface border border-border text-text-dim hover:bg-info-light hover:border-transparent hover:text-info"
