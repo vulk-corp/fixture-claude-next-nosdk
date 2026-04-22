@@ -11,6 +11,7 @@ import { computeCombinedTendances } from "@/lib/data/tendancesCalculations";
 import { getSeuils } from "@/app/actions/seuils";
 import { createClient } from "@/lib/supabase/server";
 import { requireRole } from "@/lib/auth/require-role";
+import { getUserMagasinsScope, formatScopeLabel } from "@/lib/auth/scope";
 import { getFreshnessState } from "@/lib/data/freshness";
 import WeekPicker from "@/components/ui/WeekPicker";
 import KpiCard from "@/components/dashboard/KpiCard";
@@ -28,11 +29,12 @@ export default async function DashboardPage({ searchParams }: PageProps) {
   const { profile } = await requireRole(["admin", "directeur"]);
   const params = await searchParams;
 
-  // ── Données CA + seuils + fraîcheur en parallèle ──────────────────────────
-  const [rawData, seuils, freshness] = await Promise.all([
+  // ── Données CA + seuils + fraîcheur + scope user en parallèle ────────────
+  const [rawData, seuils, freshness, scope] = await Promise.all([
     getAllCaData(),
     getSeuils(),
     getFreshnessState(),
+    getUserMagasinsScope(profile.id, profile.role),
   ]);
   const canImport = profile.role === "admin";
 
@@ -43,10 +45,16 @@ export default async function DashboardPage({ searchParams }: PageProps) {
   const safeWeek     = weeks.includes(selectedWeek) ? selectedWeek : latest;
 
   // ── Data computation ──────────────────────────────────────────────────────
+  // NB: KPI scope appliqué uniquement pour directeur (scope !== null).
+  //     Admin → scope = null → comportement historique (groupement entier).
+  //     `performancesNotables` = Benchmark Autres U, non scopé par design.
   const data = computeDashboard(rawData, safeWeek);
-  const kpi  = computeKpiCounts(rawData, safeWeek);
+  const kpi  = computeKpiCounts(rawData, safeWeek, scope?.uperfNames ?? null);
 
-  // ── Suivi count depuis Supabase (0 par défaut si table absente) ───────────
+  // ── Suivi count depuis Supabase (scopé sur magasins du user si directeur) ─
+  // Côté RLS : un directeur ne voit déjà que les suivis de ses magasins (policy
+  // directeur_read_own_suivi). Le count retourné ici est donc déjà scopé pour lui.
+  // Pour un admin, on voit tout → count global, cohérent avec le label "sur le groupement".
   let tachesSuivies = 0;
   const suivisByMagasin: Record<string, number> = {};
   try {
@@ -88,6 +96,9 @@ export default async function DashboardPage({ searchParams }: PageProps) {
 
   const dateRange = formatDateRange(data.dateDebut, safeWeek);
 
+  // Libellé contextuel sous chaque KPI (ex: "sur mes 3 magasins" / "sur le groupement").
+  const scopeLabel = formatScopeLabel(scope);
+
   return (
     <div className="space-y-5">
       {/* ── Header ─────────────────────────────────────────────────────────── */}
@@ -107,28 +118,44 @@ export default async function DashboardPage({ searchParams }: PageProps) {
         </Suspense>
       </div>
 
-      {/* ── KPI cards ──────────────────────────────────────────────────────── */}
-      <div className="grid grid-cols-3 gap-3.5">
-        <KpiCard
-          variant="danger"
-          label="Tendances à la baisse"
-          count={kpi.tendancesALaBaisse}
-          destLabel="Tendances"
-          destHref={`/tendances?semaine=${safeWeek}&filtre=baisse`}
-        />
+      {/* ── KPI cards ───────────────────────────────────────────────────────
+          Layout Mockup A : 2 cards "scope magasins" à gauche (Tendances à la
+          baisse + Tâches suivies) séparées par un filet vertical du 3e KPI
+          "Benchmark Autres U" à droite. La distinction mes-magasins /
+          benchmark-externe doit être lisible à l'œil nu.
+          ──────────────────────────────────────────────────────────────────── */}
+      <div className="grid grid-cols-[2fr_auto_1fr] items-stretch gap-0">
+        {/* Panel gauche : 2 cards scopées */}
+        <div className="grid grid-cols-2 gap-3.5">
+          <KpiCard
+            variant="danger"
+            label="Tendances à la baisse"
+            count={kpi.tendancesALaBaisse}
+            subtitle={scopeLabel}
+            destLabel="Tendances"
+            destHref={`/tendances?semaine=${safeWeek}&filtre=baisse`}
+          />
+          <KpiCard
+            variant="brand"
+            label="Tâches suivies"
+            count={tachesSuivies}
+            subtitle={scopeLabel}
+            destLabel="Suivi"
+            destHref="/suivi"
+          />
+        </div>
+
+        {/* Séparateur vertical */}
+        <div className="w-px bg-border mx-6" aria-hidden="true" />
+
+        {/* Panel droit : benchmark externe (non scopé) */}
         <KpiCard
           variant="success"
-          label="Performances notables"
+          label="Benchmark Autres U"
           count={kpi.performancesNotables}
-          destLabel="Tendances"
-          destHref={`/tendances?semaine=${safeWeek}&filtre=hausse`}
-        />
-        <KpiCard
-          variant="brand"
-          label="Tâches suivies"
-          count={tachesSuivies}
-          destLabel="Suivi"
-          destHref="/suivi"
+          subtitle="benchmark externe"
+          destLabel="Autres U"
+          destHref={`/tendances/autres-u?semaine=${safeWeek}`}
         />
       </div>
 

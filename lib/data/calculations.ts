@@ -290,7 +290,17 @@ function computePerformancesNotables(
   return count;
 }
 
-export function computeKpiCounts(rawData: CaRow[], week: number): KpiCounts {
+/**
+ * @param scopeUperfNames  Si fourni (directeur), filtre `tendancesALaBaisse` sur ces magasins
+ *                          uniquement. `null` ou omis = pas de scope (admin / comportement historique).
+ *                          `performancesNotables` reste calculé sur les Autres U quoi qu'il arrive
+ *                          (c'est un benchmark externe, non scopé).
+ */
+export function computeKpiCounts(
+  rawData: CaRow[],
+  week: number,
+  scopeUperfNames?: string[] | null,
+): KpiCounts {
   const rawDataFamilleSageau = rawData.filter(
     (r) => MAGASINS_SAGEAU.includes(r.magasin) && r.famille_caisse !== null
   );
@@ -305,9 +315,19 @@ export function computeKpiCounts(rawData: CaRow[], week: number): KpiCounts {
     prevKeys = new Set(prevMap.keys());
   }
 
+  // Scope magasin : on filtre les clés dont la partie magasin n'est pas dans le scope.
+  // Clé composite : `${magasin}||${secteur}||${famille_caisse}`.
+  const scopeSet = scopeUperfNames && scopeUperfNames.length > 0
+    ? new Set(scopeUperfNames)
+    : null;
+
   let tendancesALaBaisse = 0;
   zMap.forEach(({ z, caEnJeu }, key) => {
     if (caEnJeu < 0 && z < 0 && !prevKeys.has(key)) {
+      if (scopeSet) {
+        const mag = key.split("||")[0];
+        if (!scopeSet.has(mag)) return;
+      }
       tendancesALaBaisse++;
     }
   });
