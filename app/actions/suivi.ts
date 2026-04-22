@@ -194,22 +194,41 @@ async function resolveDefaultResponsable(
     ),
   );
 
-  const { data } = await admin
+  // 2-step query au lieu d'un embedding PostgREST : la syntaxe
+  // `profiles:profiles!FK(...)` peut retourner `profiles` comme tableau
+  // au runtime selon la version de supabase-js, ce qui faisait échouer
+  // silencieusement le find ci-dessous (bug observé 2026-04-22).
+  //
+  // Étape 1 — tous les user_id rattachés au magasin, par ordre chronologique.
+  const { data: links } = await admin
     .from("user_magasins")
-    .select("user_id, created_at, profiles:profiles!user_magasins_user_id_fkey(id, role, actif)")
+    .select("user_id, created_at")
     .eq("magasin_id", magasinId)
     .order("created_at", { ascending: true });
 
-  type Row = {
-    user_id: string;
-    profiles: { id: string; role: string; actif: boolean } | null;
-  };
-
-  const directeur = ((data as unknown) as Row[] | null ?? []).find(
-    (r) => r.profiles?.role === "directeur" && r.profiles?.actif === true,
+  const linkedIds = (links as { user_id: string }[] | null ?? []).map(
+    (l) => l.user_id,
   );
+  if (linkedIds.length === 0) return null;
 
-  return directeur?.profiles?.id ?? null;
+  // Étape 2 — filtrer ces users : ne garder que les directeurs actifs.
+  const { data: directeurs } = await admin
+    .from("profiles")
+    .select("id")
+    .in("id", linkedIds)
+    .eq("role", "directeur")
+    .eq("actif", true);
+
+  const directeurIds = new Set<string>(
+    (directeurs as { id: string }[] | null ?? []).map((d) => d.id),
+  );
+  if (directeurIds.size === 0) return null;
+
+  // Étape 3 — respecter l'ordre du rattachement (le plus ancien gagne)
+  // en parcourant linkedIds (déjà trié par created_at ASC) et en prenant
+  // le premier qui est aussi un directeur.
+  const firstDirecteur = linkedIds.find((uid) => directeurIds.has(uid));
+  return firstDirecteur ?? null;
 }
 
 /**
