@@ -5,6 +5,7 @@ import { MAGASINS_EXTERNES_DEFAULT } from "@/lib/data/calculations";
 import { getSeuils } from "@/app/actions/seuils";
 import { requireRole } from "@/lib/auth/require-role";
 import { getFreshnessState } from "@/lib/data/freshness";
+import { listActiveSuivisKeys } from "@/app/actions/suivi";
 import AutresUView from "@/components/tendances/AutresUView";
 
 interface PageProps {
@@ -14,10 +15,11 @@ interface PageProps {
 export default async function AutresUPage({ searchParams }: PageProps) {
   const { profile } = await requireRole(["admin", "directeur"]);
   const params  = await searchParams;
-  const [rawData, seuils, freshness] = await Promise.all([
+  const [rawData, seuils, freshness, suivisKeysRes] = await Promise.all([
     getAllCaData(),
     getSeuils(),
     getFreshnessState(),
+    listActiveSuivisKeys(),
   ]);
 
   const weeks      = getWeeks2026(rawData);
@@ -32,6 +34,12 @@ export default async function AutresUPage({ searchParams }: PageProps) {
 
   const canImport = profile.role === "admin";
 
+  // key composite (magasin||secteur||famille_caisse) → suiviId
+  // Même source que /tendances : listActiveSuivisKeys renvoie TOUS les suivis
+  // actifs visibles par l'user (RLS), y compris ceux sur Autres U (partagés).
+  // Fallback silencieux sur {} en cas d'erreur.
+  const initialSuivisKeys = "ok" in suivisKeysRes ? suivisKeysRes.data : {};
+
   return (
     <Suspense fallback={<div className="flex-1 flex items-center justify-center text-text-dim">Chargement…</div>}>
       <AutresUView
@@ -40,6 +48,7 @@ export default async function AutresUPage({ searchParams }: PageProps) {
         dateRange={dateRange}
         freshness={freshness}
         canImport={canImport}
+        initialSuivisKeys={initialSuivisKeys}
       />
     </Suspense>
   );
