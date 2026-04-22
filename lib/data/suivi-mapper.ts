@@ -9,6 +9,12 @@
 import type { VSuiviRow, SuiviStatut as DbStatut } from "@/lib/types/database";
 import type { SuiviItem, SuiviStatut } from "@/lib/data/types";
 import { alertKey } from "@/lib/data/types";
+import { MAGASINS_EXTERNES_DEFAULT } from "@/lib/data/calculations";
+
+// Set d'appartenance externe pour un O(1) lookup au mapping.
+// Comparaison sur le nom humain du magasin (row.magasin_nom), qui correspond
+// aux entrées de MAGASINS_EXTERNES_DEFAULT (ex : "HYPER U LA ROCHELLE BEAULIEU").
+const EXTERNES_SET = new Set<string>(MAGASINS_EXTERNES_DEFAULT);
 
 const UI_STATUTS: SuiviStatut[] = ["en_attente", "en_cours", "resolu"];
 
@@ -66,6 +72,8 @@ export function mapVSuiviToSuiviItem(row: VSuiviRow): SuiviItem | null {
     activites: [],
     addedAt: row.created_at,
     updatedAt: row.updated_at,
+    // Détection AutresU via le nom du magasin (déterministe, pas de colonne BDD).
+    isAutresU: EXTERNES_SET.has(magasin),
   };
 }
 

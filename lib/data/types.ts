@@ -199,4 +199,12 @@ export interface SuiviItem {
   activites: SuiviActivite[];
   addedAt: string;               // ISO
   updatedAt: string;             // ISO
+  /**
+   * True si le suivi concerne un magasin externe (liste MAGASINS_EXTERNES_DEFAULT),
+   * typiquement créé depuis /tendances/autres-u. Sert à router le bon SidePanel
+   * depuis /suivi : AutresUSidePanel (hypothèses de surperformance) vs SidePanel
+   * (origines de baisse). Calculé au mapping, pas stocké en BDD — si la liste
+   * MAGASINS_EXTERNES_DEFAULT évolue, le flag se réévalue au prochain refresh.
+   */
+  isAutresU: boolean;
 }

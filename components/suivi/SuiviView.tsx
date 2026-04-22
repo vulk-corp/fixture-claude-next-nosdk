@@ -13,6 +13,7 @@ import StreakBadge from "@/components/ui/StreakBadge";
 import Chip from "@/components/ui/Chip";
 import WeekPicker from "@/components/ui/WeekPicker";
 import SidePanel from "@/components/tendances/SidePanel";
+import AutresUSidePanel from "@/components/tendances/AutresUSidePanel";
 import ConfirmRetirerModal from "@/components/tendances/ConfirmRetirerModal";
 import DataFreshnessBadge from "@/components/shared/DataFreshnessBadge";
 import type { FreshnessState } from "@/lib/data/freshness";
@@ -243,18 +244,35 @@ export default function SuiviView({ weeks, selectedWeek, dateRange, freshness, c
   return (
     <>
       {/* ── SidePanel ──────────────────────────────────────────────────────── */}
+      {/* Routage : un suivi sur magasin externe (isAutresU) doit s'ouvrir dans
+          AutresUSidePanel (hypothèses de surperformance) plutôt que SidePanel
+          (origines de baisse). Les deux panels ont la MÊME signature de props,
+          donc swap trivial. Le currentOrigine en BDD (ex: meilleur_assortiment)
+          matchera alors bien un bouton de la liste rendue → le tag s'allume
+          visuellement, ce qui n'était pas le cas avec SidePanel seul. */}
       {selectedItem && (
-        <SidePanel
-          alert={toAlert(selectedItem)}
-          suivis={new Set([selectedItem.key])}
-          // suiviId : toujours présent ici (on liste des suivis BDD), fallback null
-          // au cas où un item legacy sans id traînerait — SuiviItem.id est optionnel.
-          suiviId={selectedItem.id ?? null}
-          // magasinId : résolu via getSuivi.detail.magasin_id par le hook.
-          magasinId={null}
-          onToggleSuivi={(key) => removeFromSuivi(key)}
-          onClose={() => setSelectedKey(null)}
-        />
+        selectedItem.isAutresU ? (
+          <AutresUSidePanel
+            alert={toAlert(selectedItem)}
+            suivis={new Set([selectedItem.key])}
+            suiviId={selectedItem.id ?? null}
+            magasinId={null}
+            onToggleSuivi={(key) => removeFromSuivi(key)}
+            onClose={() => setSelectedKey(null)}
+          />
+        ) : (
+          <SidePanel
+            alert={toAlert(selectedItem)}
+            suivis={new Set([selectedItem.key])}
+            // suiviId : toujours présent ici (on liste des suivis BDD), fallback null
+            // au cas où un item legacy sans id traînerait — SuiviItem.id est optionnel.
+            suiviId={selectedItem.id ?? null}
+            // magasinId : résolu via getSuivi.detail.magasin_id par le hook.
+            magasinId={null}
+            onToggleSuivi={(key) => removeFromSuivi(key)}
+            onClose={() => setSelectedKey(null)}
+          />
+        )
       )}
 
       {/* ── Modal confirmation "Retirer un suivi attribué à un tiers" ──────── */}
