@@ -9,6 +9,7 @@ import { alertKey } from "@/lib/data/types";
 import { formatMagasin, fmtPct, fmtPts, fmtEur } from "@/lib/data/tendancesCalculations";
 import { recomputeTendancesAction } from "@/app/(app)/actions";
 import { createSuiviFromTendance, retirerSuivi } from "@/app/actions/suivi";
+import { humanizeSuiviError } from "@/lib/data/suivi-errors";
 import { useSeuils } from "@/lib/hooks/useSeuils";
 import WeekPicker from "@/components/ui/WeekPicker";
 import KpiCard from "@/components/dashboard/KpiCard";
@@ -126,30 +127,6 @@ export default function TendancesView({ data: initialData, weeks, dateRange, fre
   const [pendingKey, setPendingKey]       = useState<string | null>(null);
   const [, startTransition]               = useTransition();
   const [showMethodo, setShowMethodo]     = useState(false);
-
-  /**
-   * Traduit une erreur brute serveur (string) en message utilisateur lisible.
-   * Cas le plus fréquent : RLS refuse l'INSERT/UPDATE parce que le magasin
-   * n'est pas dans user_magasins du directeur connecté (ni Autre U partagé).
-   *
-   * On détecte par mot-clé plutôt que par code SQL : PostgREST ne remonte
-   * pas toujours un code propre à travers la pile, mais le message brut
-   * contient "row-level security policy" ou "violates".
-   */
-  function humanizeSuiviError(raw: string, action: "suivre" | "retirer"): string {
-    const msg = raw.toLowerCase();
-    if (msg.includes("row-level security") || msg.includes("violates")) {
-      return action === "suivre"
-        ? "Impossible de suivre cette tendance : tu n'es pas affecté à ce magasin."
-        : "Impossible de retirer ce suivi : droits insuffisants sur ce magasin.";
-    }
-    if (msg.includes("magasin introuvable")) {
-      return "Magasin introuvable côté base de données — signale-le à l'équipe.";
-    }
-    return action === "suivre"
-      ? `Échec de la mise en suivi : ${raw}`
-      : `Échec du retrait : ${raw}`;
-  }
 
   async function toggleSuivi(key: string) {
     // Debounce : ignore les clics pendant qu'une mutation est en cours sur cette clé
@@ -480,6 +457,12 @@ export default function TendancesView({ data: initialData, weeks, dateRange, fre
         <SidePanel
           alert={selectedAlert}
           suivis={suivis}
+          // suiviId : null si l'alerte n'est pas encore suivie (pas de fetch BDD),
+          // sinon récupéré depuis la Map composite-key → id.
+          suiviId={suivisMap.get(alertKey(selectedAlert)) ?? null}
+          // magasinId : le hook useSuiviPanel résout magasin_id depuis le detail
+          // fetché (getSuivi retourne magasin_id) — on passe null ici.
+          magasinId={null}
           onToggleSuivi={toggleSuivi}
           onClose={() => setSelectedAlert(null)}
         />

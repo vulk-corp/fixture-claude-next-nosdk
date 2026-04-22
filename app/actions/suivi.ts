@@ -21,6 +21,7 @@ import type {
   SuiviActiviteRow,
   VSuiviRow,
 } from "@/lib/types/database";
+import type { SuiviDetail, MagasinUser } from "@/lib/types/suivi-panel";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -206,6 +207,8 @@ export async function createSuiviFromTendance(
   }
 
   // 3. INSERT
+  // Auto-assign du responsable : par défaut, le user qui clique "Suivre"
+  // devient responsable. Modifiable ensuite via le dropdown du SidePanel.
   const payload = {
     magasin_id: magasin.id,
     filiere: params.filiere,
@@ -217,6 +220,7 @@ export async function createSuiviFromTendance(
     evol: params.evol,
     ecart: params.ecart,
     created_by: auth.userId,
+    responsable_id: auth.userId,
   };
 
   // Cast forcé pour contourner l'inférence `never` du client typé
@@ -390,4 +394,174 @@ export async function addSuiviComment(params: {
 
   revalidatePath("/suivi");
   return ok(data);
+}
+
+// ─── Lecture enrichie pour SidePanel ──────────────────────────────────────────
+
+/**
+ * Détail d'un suivi enrichi pour le SidePanel :
+ *   - statut, origine, resolved_summary, magasin_id
+ *   - responsable (id + nom + prénom + initiales)
+ *
+ * Utilisé à l'ouverture du SidePanel pour synchroniser l'UI avec l'état BDD
+ * (au lieu du useState local MOCK précédent).
+ *
+ * RLS : un directeur ne peut lire que les suivis de ses magasins
+ * (policy `select_suivis_scoped` de la migration 006).
+ */
+export async function getSuivi(
+  suiviId: string,
+): Promise<ActionResult<SuiviDetail>> {
+  const auth = await assertRole(["admin", "directeur"]);
+  if (!auth.ok) return err(auth.error);
+
+  const sb = await createClient();
+  const { data, error } = unwrap<{
+    id: string;
+    magasin_id: string;
+    statut: SuiviStatut;
+    origine: SuiviOrigine | null;
+    resolved_summary: string | null;
+    responsable_id: string | null;
+    responsable: { id: string; nom: string | null; prenom: string | null } | null;
+  }>(
+    await sb
+      .from("suivi")
+      .select(
+        "id, magasin_id, statut, origine, resolved_summary, responsable_id, responsable:profiles!suivi_responsable_id_fkey(id, nom, prenom)",
+      )
+      .eq("id", suiviId)
+      .single(),
+  );
+
+  if (error) return err(error.message);
+  if (!data) return err("Suivi introuvable.");
+
+  const responsable = data.responsable
+    ? {
+        id: data.responsable.id,
+        nom: data.responsable.nom,
+        prenom: data.responsable.prenom,
+        initiales: computeInitiales(
+          data.responsable.prenom,
+          data.responsable.nom,
+        ),
+      }
+    : null;
+
+  return ok({
+    id: data.id,
+    magasin_id: data.magasin_id,
+    statut: data.statut,
+    origine: data.origine,
+    resolved_summary: data.resolved_summary,
+    responsable,
+  });
+}
+
+/**
+ * Liste les users rattachés à un magasin via user_magasins.
+ * Alimente le dropdown "Responsable" du SidePanel.
+ *
+ * RLS : seul un admin peut lister user_magasins — pour un directeur,
+ * on passe par un JOIN qui traverse les RLS (select_user_magasins
+ * laisse voir uniquement ses propres liaisons). Pour contourner, on
+ * utilise le client admin : acceptable car la liste des membres d'un
+ * magasin que le directeur connaît déjà (puisqu'il y est lui-même)
+ * n'est pas une information sensible.
+ *
+ * Cohérence avec l'assertRole : on vérifie quand même que le caller
+ * est admin ou directeur actif avant de renvoyer la liste.
+ */
+export async function listMagasinUsers(
+  magasinId: string,
+): Promise<ActionResult<MagasinUser[]>> {
+  const auth = await assertRole(["admin", "directeur"]);
+  if (!auth.ok) return err(auth.error);
+
+  // Pour un directeur : vérifier qu'il est bien lié à ce magasin avant
+  // de lui laisser voir la liste des membres (évite l'énumération).
+  const sb = await createClient();
+  if (auth.role === "directeur") {
+    const { data: link } = unwrap<{ magasin_id: string }[]>(
+      await sb
+        .from("user_magasins")
+        .select("magasin_id")
+        .eq("user_id", auth.userId)
+        .eq("magasin_id", magasinId)
+        .limit(1),
+    );
+    if (!link || link.length === 0) {
+      return err("Tu n'es pas affecté à ce magasin.");
+    }
+  }
+
+  // Client admin pour bypasser les RLS restrictives sur user_magasins.
+  // On ne renvoie QUE les champs non-sensibles (nom, prénom, rôle) —
+  // pas d'email ni de métadonnées auth.
+  const admin = await import("@supabase/supabase-js").then((m) =>
+    m.createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.SUPABASE_SERVICE_ROLE_KEY!,
+      { auth: { autoRefreshToken: false, persistSession: false } },
+    ),
+  );
+
+  const { data, error } = await admin
+    .from("user_magasins")
+    .select("user_id, profiles:profiles!user_magasins_user_id_fkey(id, nom, prenom, role, actif)")
+    .eq("magasin_id", magasinId);
+
+  if (error) return err(error.message);
+
+  type Row = {
+    profiles: {
+      id: string;
+      nom: string | null;
+      prenom: string | null;
+      role: "admin" | "directeur" | "uploader";
+      actif: boolean;
+    } | null;
+  };
+
+  // Cast via unknown : le typage PostgREST inféré par supabase-js voit la
+  // relation jointe comme un tableau (même pour un FK !-to-one), ce qui entre
+  // en conflit avec notre Row = { profiles: { ... } | null }. Forme réelle
+  // renvoyée en runtime : un seul objet (le FK est unique).
+  const users: MagasinUser[] = ((data as unknown) as Row[] | null ?? [])
+    .map((r) => r.profiles)
+    .filter((p): p is NonNullable<Row["profiles"]> => p !== null && p.actif)
+    .map((p) => ({
+      id: p.id,
+      nom: p.nom,
+      prenom: p.prenom,
+      initiales: computeInitiales(p.prenom, p.nom),
+      role: p.role,
+    }))
+    // Tri : directeurs d'abord, puis alphabétique prénom
+    .sort((a, b) => {
+      if (a.role !== b.role) {
+        if (a.role === "directeur") return -1;
+        if (b.role === "directeur") return 1;
+      }
+      const ap = (a.prenom ?? a.nom ?? "").toLowerCase();
+      const bp = (b.prenom ?? b.nom ?? "").toLowerCase();
+      return ap.localeCompare(bp);
+    });
+
+  return ok(users);
+}
+
+// ─── Helpers internes (doivent rester non-exportés en "use server") ──────────
+
+function computeInitiales(
+  prenom: string | null,
+  nom: string | null,
+): string {
+  const p = (prenom ?? "").trim();
+  const n = (nom ?? "").trim();
+  if (p && n) return (p[0] + n[0]).toUpperCase();
+  if (p) return p.slice(0, 2).toUpperCase();
+  if (n) return n.slice(0, 2).toUpperCase();
+  return "??";
 }

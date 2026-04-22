@@ -204,6 +204,11 @@ export default function SuiviView({ weeks, selectedWeek, dateRange, freshness, c
         <SidePanel
           alert={toAlert(selectedItem)}
           suivis={new Set([selectedItem.key])}
+          // suiviId : toujours présent ici (on liste des suivis BDD), fallback null
+          // au cas où un item legacy sans id traînerait — SuiviItem.id est optionnel.
+          suiviId={selectedItem.id ?? null}
+          // magasinId : résolu via getSuivi.detail.magasin_id par le hook.
+          magasinId={null}
           onToggleSuivi={(key) => removeFromSuivi(key)}
           onClose={() => setSelectedKey(null)}
         />
