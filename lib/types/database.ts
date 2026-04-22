@@ -10,13 +10,25 @@ export type Role = "admin" | "directeur" | "uploader";
 // on ajoute 'ignore' ici car la BDD le supporte (soft-delete d'un suivi).
 export type SuiviStatut = "en_attente" | "en_cours" | "resolu" | "ignore";
 
+// Aligné sur les CHECK constraints de suivi.origine (migrations 006 + 010).
+// - 7 valeurs "baisse chez moi" (Tendances) : 006
+// - 5 valeurs "surperformance chez l'autre" (AutresU) : 010
+// - "autre" : partagée par les 2 vues
 export type SuiviOrigine =
+  // Tendances — baisse
   | "saisonnalite"
   | "promo_concurrence"
   | "rupture_fournisseur"
   | "action_commerciale"
   | "probleme_qualite"
   | "conjoncture"
+  // AutresU — surperformance
+  | "meilleur_assortiment"
+  | "meilleure_expo"
+  | "prix_agressif"
+  | "animation_commerciale"
+  | "expertise_specifique"
+  // Fourre-tout
   | "autre";
 
 export type SuiviActiviteType =

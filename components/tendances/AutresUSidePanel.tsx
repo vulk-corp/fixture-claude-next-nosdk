@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 import IconBadge from "@/components/ui/IconBadge";
 import ResoluModal from "./ResoluModal";
 import { useSuiviPanel } from "@/lib/hooks/useSuiviPanel";
-import type { SuiviStatut } from "@/lib/types/database";
+import type { SuiviStatut, SuiviOrigine } from "@/lib/types/database";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -75,23 +75,26 @@ const STATUTS: Array<{
 ];
 
 // ─── Hypothèses config ───────────────────────────────────────────────────────
-// ⚠️ DETTE TECHNIQUE : ces hypothèses sont propres à la vue AutresU et
-// N'EXISTENT PAS dans l'enum BDD SuiviOrigine. Pour l'instant elles sont
-// conservées en state LOCAL et ne sont pas persistées (elles se perdent au
-// refresh). À traiter dans un ticket ultérieur : soit étendre l'enum BDD,
-// soit ajouter une colonne `origine_libre TEXT`.
+// Hypothèses "surperformance d'un autre U" — persistées dans suivi.origine.
+// La migration 010 a étendu le CHECK origine pour accepter ces 5 valeurs en
+// plus des 7 originales (Tendances). Valeurs normalisées en underscore,
+// alignées sur le type SuiviOrigine (lib/types/database.ts).
+//
+// UX : single-select (comme SidePanel Tendances). L'utilisateur choisit
+// l'hypothèse primaire ; les détails additionnels vont dans le commentaire
+// ou dans resolved_summary au passage en "Visité" (→ BDD statut='resolu').
 
 const HYPOTHESES: Array<{
-  key: string;
+  key: SuiviOrigine;
   label: string;
   Icon: React.ElementType;
   wide?: boolean;
 }> = [
-  { key: "meilleur-assortiment",  label: "Meilleur assortiment",  Icon: Layers },
-  { key: "meilleure-expo",        label: "Meilleure expo / PLV",  Icon: LayoutGrid },
-  { key: "prix-agressif",         label: "Prix agressif",         Icon: Percent },
-  { key: "animation-commerciale", label: "Animation commerciale", Icon: Megaphone },
-  { key: "expertise-specifique",  label: "Expertise spécifique",  Icon: Star },
+  { key: "meilleur_assortiment",  label: "Meilleur assortiment",  Icon: Layers },
+  { key: "meilleure_expo",        label: "Meilleure expo / PLV",  Icon: LayoutGrid },
+  { key: "prix_agressif",         label: "Prix agressif",         Icon: Percent },
+  { key: "animation_commerciale", label: "Animation commerciale", Icon: Megaphone },
+  { key: "expertise_specifique",  label: "Expertise spécifique",  Icon: Star },
   { key: "autre",                 label: "Autre",                 Icon: HelpCircle, wide: true },
 ];
 
@@ -112,6 +115,7 @@ export default function AutresUSidePanel({
     activity,
     magasinUsers,
     setStatut,
+    setOrigine,
     setResponsable,
     resolve,
     addComment,
@@ -119,8 +123,6 @@ export default function AutresUSidePanel({
 
   const [comment, setComment] = useState("");
   const [resoluModalOpen, setResoluModalOpen] = useState(false);
-  // Hypothèses : state LOCAL non persisté (cf. commentaire HYPOTHESES ci-dessus)
-  const [hypotheses, setHypotheses] = useState<Set<string>>(new Set());
 
   if (!alert) return null;
 
@@ -133,16 +135,17 @@ export default function AutresUSidePanel({
   const currentWeek = alert.weeks4?.[alert.weeks4.length - 1];
 
   const currentStatut: SuiviStatut = detail?.statut ?? "en_attente";
+  const currentOrigine: SuiviOrigine | null = detail?.origine ?? null;
   const currentResponsableId: string | null = detail?.responsable?.id ?? null;
   const currentStatutCfg = STATUTS.find((s) => s.key === currentStatut) ?? STATUTS[0];
 
-  const toggleHypothese = (k: string) => {
-    setHypotheses((prev) => {
-      const next = new Set(prev);
-      if (next.has(k)) next.delete(k);
-      else next.add(k);
-      return next;
-    });
+  // Single-select persisté (migration 010). Re-cliquer sur l'hypothèse active
+  // la retire (toggle à NULL). Même pattern que handleOrigineClick du SidePanel
+  // Tendances, mais le label côté UI est "Hypothèse" au lieu de "Origine".
+  const handleHypotheseClick = (hk: SuiviOrigine) => {
+    if (pending) return;
+    const next = currentOrigine === hk ? null : hk;
+    void setOrigine(next);
   };
 
   const handleStatutClick = (nextStatut: SuiviStatut) => {
@@ -399,24 +402,26 @@ export default function AutresUSidePanel({
                 </div>
               </div>
 
-              {/* Hypothèses — LOCAL ONLY (non persistées en BDD, cf. HYPOTHESES) */}
+              {/* Hypothèses — single-select persisté dans suivi.origine (migration 010) */}
               <div className="mb-4">
                 <div className="text-[10.5px] font-semibold text-text-dim mb-2">
-                  Hypothèses
+                  Hypothèse primaire
                   <span className="ml-2 font-normal text-text-dim/70 italic">
-                    (local — prochaine itération)
+                    (détails libres en commentaire / au retour de visite)
                   </span>
                 </div>
                 <div className="grid grid-cols-2 gap-1.5">
                   {HYPOTHESES.map(({ key: hk, label, Icon, wide }) => {
-                    const isActive = hypotheses.has(hk);
+                    const isActive = currentOrigine === hk;
                     return (
                       <button
                         key={hk}
-                        onClick={() => toggleHypothese(hk)}
+                        onClick={() => handleHypotheseClick(hk)}
+                        disabled={pending}
                         className={cn(
                           "flex items-center gap-2 px-3 py-[7px] rounded-lg border-[1.5px] text-[11.5px] font-medium transition-all text-left",
                           wide ? "col-span-2" : "",
+                          pending && "opacity-60 cursor-wait",
                           isActive
                             ? "bg-brand/[0.07] border-brand text-brand font-semibold"
                             : "border-border text-text-muted hover:border-border/80 bg-surface"
