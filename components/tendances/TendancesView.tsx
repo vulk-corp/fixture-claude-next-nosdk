@@ -10,6 +10,7 @@ import { formatMagasin, fmtPct, fmtPts, fmtEur } from "@/lib/data/tendancesCalcu
 import { recomputeTendancesAction } from "@/app/(app)/actions";
 import { createSuiviFromTendance, retirerSuivi, getSuivi } from "@/app/actions/suivi";
 import { humanizeSuiviError } from "@/lib/data/suivi-errors";
+import type { SuiviInitialPatch } from "@/lib/types/suivi-panel";
 import { useSeuils } from "@/lib/hooks/useSeuils";
 import WeekPicker from "@/components/ui/WeekPicker";
 import KpiCard from "@/components/dashboard/KpiCard";
@@ -37,6 +38,13 @@ interface Props {
   initialSuivisKeys: Record<string, string>;
   /** profile.id de l'user connecté — utilisé pour comparer au responsable d'un suivi */
   currentUserId: string;
+  /**
+   * Scope magasins du user (noms UPerf). `null` = admin = pas de scope = toggle masqué.
+   * `[]` = directeur sans magasin affecté = toggle masqué, mode "Tous" forcé.
+   */
+  scopeUperfNames: string[] | null;
+  /** Nombre de magasins affectés au user — pour formater le libellé du toggle */
+  scopeHumanCount: number;
 }
 
 // ─── Methodologie Modal ──────────────────────────────────────────────────────
@@ -77,7 +85,17 @@ function MethodologieModal({ onClose }: { onClose: () => void }) {
 }
 
 // ─── Composant principal ──────────────────────────────────────────────────────
-export default function TendancesView({ data: initialData, weeks, dateRange, freshness, canImport, initialSuivisKeys, currentUserId }: Props) {
+export default function TendancesView({
+  data: initialData,
+  weeks,
+  dateRange,
+  freshness,
+  canImport,
+  initialSuivisKeys,
+  currentUserId,
+  scopeUperfNames,
+  scopeHumanCount,
+}: Props) {
   const router = useRouter();
   // Recalcul via Server Action quand les seuils changent (lus depuis localStorage)
   const seuils = useSeuils();
@@ -100,7 +118,53 @@ export default function TendancesView({ data: initialData, weeks, dateRange, fre
     return () => { if (timerRef.current) clearTimeout(timerRef.current); };
   }, [seuils, initialData.semaine]);
 
-  const { alerts, nbCourt, nbLong, semaine } = data;
+  const { alerts, semaine } = data;
+
+  // ── Scope magasins (directeur uniquement) ───────────────────────────────────
+  // scopeUperfNames = null (admin) → pas de scope, pas de toggle.
+  // scopeUperfNames = [] (directeur sans magasin affecté) → toggle masqué, mode "all" forcé.
+  // scopeUperfNames = [...] (directeur avec magasins) → toggle visible, défaut "mine",
+  //   persistance localStorage par user.
+  const hasScope = scopeUperfNames !== null && scopeUperfNames.length > 0;
+  const scopeSet = useMemo(
+    () => (hasScope ? new Set(scopeUperfNames) : null),
+    [hasScope, scopeUperfNames],
+  );
+  const scopeStorageKey = `tendances.scopeMode.${currentUserId}`;
+
+  // Initial render (SSR-safe) : on démarre toujours en "mine" si le scope existe,
+  // puis on lit localStorage au mount pour éviter l'hydration mismatch.
+  const [scopeMode, setScopeMode] = useState<"mine" | "all">(
+    () => (hasScope ? "mine" : "all"),
+  );
+  useEffect(() => {
+    if (!hasScope) return;
+    try {
+      const stored = localStorage.getItem(scopeStorageKey);
+      if (stored === "mine" || stored === "all") setScopeMode(stored);
+    } catch { /* localStorage indispo (SSR / private browsing) : garde le défaut */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasScope, scopeStorageKey]);
+  useEffect(() => {
+    if (!hasScope) return;
+    try { localStorage.setItem(scopeStorageKey, scopeMode); } catch { /* ignore */ }
+  }, [scopeMode, hasScope, scopeStorageKey]);
+
+  // Alerts filtrées par scope (amont de tous les autres filtres). Les KPI et le
+  // magasinList en dépendent pour rester cohérents avec le mode choisi.
+  const scopedAlerts = useMemo(() => {
+    if (scopeMode === "all" || !scopeSet) return alerts;
+    return alerts.filter((a) => scopeSet.has(a.magasin));
+  }, [alerts, scopeMode, scopeSet]);
+
+  const nbCourt = useMemo(
+    () => scopedAlerts.filter((a) => a.tag === "court" || a.tag === "both").length,
+    [scopedAlerts],
+  );
+  const nbLong = useMemo(
+    () => scopedAlerts.filter((a) => a.tag === "long" || a.tag === "both").length,
+    [scopedAlerts],
+  );
 
   // Lecture du param URL ?magasin=X pour initialiser le filtre (depuis le dashboard)
   const searchParams = useSearchParams();
@@ -162,7 +226,13 @@ export default function TendancesView({ data: initialData, weeks, dateRange, fre
     }
   }
 
-  async function toggleSuivi(key: string) {
+  /**
+   * Toggle suivi pour une alerte. En création, accepte un patch initial
+   * (Lot 6 — option A) pour que le SidePanel puisse persister la 1re
+   * interaction utilisateur (statut/origine/responsable/commentaire)
+   * directement à l'INSERT, sans passer par un flow "créer puis updater".
+   */
+  async function toggleSuivi(key: string, initialPatch?: SuiviInitialPatch) {
     // Debounce : ignore les clics pendant qu'une mutation est en cours sur cette clé
     if (pendingKey === key) return;
 
@@ -173,6 +243,8 @@ export default function TendancesView({ data: initialData, weeks, dateRange, fre
       // Avant de retirer, on check le responsable : si ≠ user courant,
       // on passe par une modal de confirmation (suivi partagé magasin,
       // le retirage ferme pour tout le monde y compris le responsable).
+      // NB: `initialPatch` est ignoré en mode retirer — il ne s'applique
+      // qu'au flow de création.
       const detail = await getSuivi(existingId);
       if ("error" in detail) {
         // Fallback : si on n'arrive pas à fetcher le detail, on bascule en direct
@@ -207,6 +279,18 @@ export default function TendancesView({ data: initialData, weeks, dateRange, fre
           caEnJeu:      alert.caEnJeu,
           evol:         alert.evol,
           ecart:        alert.ecart,
+          // Patch initial transmis depuis le SidePanel (option A) ou vide
+          // pour un simple clic sur "Suivre" dans le header/liste.
+          initialStatut:          initialPatch?.statut,
+          initialOrigine:         initialPatch?.origine,
+          // `in` check : on veut distinguer "undefined" (auto-assign directeur)
+          // de "null" (non assigné explicite). JS spread garde les champs
+          // undefined, donc on doit les omettre manuellement si absents.
+          ...(initialPatch && "responsableId" in initialPatch
+            ? { initialResponsableId: initialPatch.responsableId }
+            : {}),
+          initialResolvedSummary: initialPatch?.resolvedSummary,
+          initialComment:         initialPatch?.comment,
         });
         if ("error" in res) {
           console.error("[TendancesView] createSuivi:", res.error);
@@ -222,9 +306,10 @@ export default function TendancesView({ data: initialData, weeks, dateRange, fre
     }
   }
 
-  // Filtrage
+  // Filtrage (amont = scopedAlerts, pas alerts bruts, pour que tous les filtres
+  // travaillent sur le périmètre actuel — scope + suivis + perf + etc.)
   const filtered = useMemo(() => {
-    let result = [...alerts];
+    let result = [...scopedAlerts];
     if (filterPerf === 'baisse')  result = result.filter((a) => a.caEnJeu < 0);
     if (filterPerf === 'hausse')  result = result.filter((a) => a.caEnJeu >= 0);
     if (filterDuree === '1')   result = result.filter((a) => a.streak === 1);
@@ -243,9 +328,9 @@ export default function TendancesView({ data: initialData, weeks, dateRange, fre
       );
     }
     return result;
-  }, [alerts, filterPerf, filterDuree, filterSignal, filterMagasin, search, showSuivisOnly, suivis]);
+  }, [scopedAlerts, filterPerf, filterDuree, filterSignal, filterMagasin, search, showSuivisOnly, suivis]);
 
-  const magasinList = useMemo(() => [...new Set(alerts.map((a) => a.magasin))].sort(), [alerts]);
+  const magasinList = useMemo(() => [...new Set(scopedAlerts.map((a) => a.magasin))].sort(), [scopedAlerts]);
 
   return (
     <>
@@ -299,7 +384,7 @@ export default function TendancesView({ data: initialData, weeks, dateRange, fre
       {/* ── Filter row ─────────────────────────────────────────────────────── */}
       <div className="flex items-center gap-1.5 py-2.5 mb-3 flex-nowrap overflow-x-auto">
 
-        {/* Recherche — en premier à gauche */}
+        {/* Recherche — reste à gauche (position historique, feedback Nico) */}
         <div className="relative flex-shrink-0 w-[190px]">
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-text-dim pointer-events-none" />
           <input
@@ -317,6 +402,46 @@ export default function TendancesView({ data: initialData, weeks, dateRange, fre
         </div>
 
         <div className="w-px h-5 bg-border mx-1 flex-shrink-0" />
+
+        {/* Scope toggle — directeur uniquement (admin : scopeUperfNames === null).
+            Placé APRÈS la recherche pour préserver l'ordre de lecture historique. */}
+        {hasScope && (
+          <>
+            <div
+              className="inline-flex items-center rounded-[7px] border border-border bg-surface h-[30px] overflow-hidden shrink-0"
+              role="group"
+              aria-label="Périmètre magasins"
+            >
+              <button
+                type="button"
+                onClick={() => setScopeMode("mine")}
+                className={cn(
+                  "px-3 text-[11.5px] font-semibold h-full transition-colors",
+                  scopeMode === "mine"
+                    ? "bg-brand text-white"
+                    : "text-text-muted hover:bg-background"
+                )}
+                aria-pressed={scopeMode === "mine"}
+              >
+                {scopeHumanCount === 1 ? "Mon magasin" : `Mes ${scopeHumanCount} magasins`}
+              </button>
+              <button
+                type="button"
+                onClick={() => setScopeMode("all")}
+                className={cn(
+                  "px-3 text-[11.5px] font-semibold h-full border-l border-border transition-colors",
+                  scopeMode === "all"
+                    ? "bg-brand text-white"
+                    : "text-text-muted hover:bg-background"
+                )}
+                aria-pressed={scopeMode === "all"}
+              >
+                Groupement
+              </button>
+            </div>
+            <div className="w-px h-5 bg-border mx-1 shrink-0" />
+          </>
+        )}
 
         <Chip active={filterPerf === 'all'}    onClick={() => setFilterPerf('all')}>Tous</Chip>
         <Chip active={filterPerf === 'hausse'} onClick={() => setFilterPerf('hausse')}>Performances</Chip>
