@@ -9,6 +9,7 @@ import { formatMagasin, fmtPct, fmtPts, fmtEur } from "@/lib/data/tendancesCalcu
 import { MAGASINS_EXTERNES_DEFAULT } from "@/lib/data/calculations";
 import { recomputeAutresUAction } from "@/app/(app)/actions";
 import { createSuiviFromTendance, retirerSuivi } from "@/app/actions/suivi";
+import { humanizeSuiviError } from "@/lib/data/suivi-errors";
 import { useSeuils } from "@/lib/hooks/useSeuils";
 import WeekPicker from "@/components/ui/WeekPicker";
 import KpiCard from "@/components/dashboard/KpiCard";
@@ -223,25 +224,8 @@ export default function AutresUView({ data: initialData, weeks, dateRange, fresh
   const [pendingKey, setPendingKey]       = useState<string | null>(null);
   const [, startTransition]               = useTransition();
 
-  /**
-   * Traduit une erreur brute serveur (string) en message utilisateur lisible.
-   * Même helper que TendancesView (duplication assumée tant qu'on n'a pas
-   * factorisé dans un hook partagé — à faire une fois A4 stabilisé).
-   */
-  function humanizeSuiviError(raw: string, action: "suivre" | "retirer"): string {
-    const msg = raw.toLowerCase();
-    if (msg.includes("row-level security") || msg.includes("violates")) {
-      return action === "suivre"
-        ? "Impossible de suivre cette tendance : droits insuffisants sur ce magasin."
-        : "Impossible de retirer ce suivi : droits insuffisants sur ce magasin.";
-    }
-    if (msg.includes("magasin introuvable")) {
-      return "Magasin introuvable côté base de données — signale-le à l'équipe.";
-    }
-    return action === "suivre"
-      ? `Échec de la mise en suivi : ${raw}`
-      : `Échec du retrait : ${raw}`;
-  }
+  // humanizeSuiviError est maintenant importé depuis lib/data/suivi-errors.ts
+  // (factorisé avec TendancesView et le hook useSuiviPanel).
 
   async function toggleSuivi(key: string) {
     // Debounce : ignore les clics pendant qu'une mutation est en cours sur cette clé
@@ -460,6 +444,11 @@ export default function AutresUView({ data: initialData, weeks, dateRange, fresh
         <AutresUSidePanel
           alert={selectedAlert}
           suivis={suivis}
+          // suiviId : null si pas encore suivi (pas de fetch BDD), sinon id actif.
+          suiviId={suivisMap.get(alertKey(selectedAlert)) ?? null}
+          // magasinId : le hook useSuiviPanel résout magasin_id depuis le detail
+          // fetché — on passe null ici.
+          magasinId={null}
           onToggleSuivi={toggleSuivi}
           onClose={() => setSelectedAlert(null)}
         />
