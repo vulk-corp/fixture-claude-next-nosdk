@@ -46,6 +46,7 @@ export default async function TendancesPage({ searchParams }: PageProps) {
         freshness={freshness}
         canImport={canImport}
         initialSuivisKeys={initialSuivisKeys}
+        currentUserId={profile.id}
       />
     </Suspense>
   );

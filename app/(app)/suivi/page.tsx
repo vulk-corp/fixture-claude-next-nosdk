@@ -44,6 +44,7 @@ export default async function SuiviPage({ searchParams }: PageProps) {
       freshness={freshness}
       canImport={canImport}
       initialSuivis={initialSuivis}
+      currentUserId={profile.id}
     />
   );
 }

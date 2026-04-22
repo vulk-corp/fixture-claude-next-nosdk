@@ -8,7 +8,7 @@ import { alertKey } from "@/lib/data/types";
 import { formatMagasin, fmtPct, fmtPts, fmtEur } from "@/lib/data/tendancesCalculations";
 import { MAGASINS_EXTERNES_DEFAULT } from "@/lib/data/calculations";
 import { recomputeAutresUAction } from "@/app/(app)/actions";
-import { createSuiviFromTendance, retirerSuivi } from "@/app/actions/suivi";
+import { createSuiviFromTendance, retirerSuivi, getSuivi } from "@/app/actions/suivi";
 import { humanizeSuiviError } from "@/lib/data/suivi-errors";
 import { useSeuils } from "@/lib/hooks/useSeuils";
 import WeekPicker from "@/components/ui/WeekPicker";
@@ -16,6 +16,7 @@ import KpiCard from "@/components/dashboard/KpiCard";
 import Chip from "@/components/ui/Chip";
 import StreakBadge from "@/components/ui/StreakBadge";
 import AutresUSidePanel from "./AutresUSidePanel";
+import ConfirmRetirerModal from "./ConfirmRetirerModal";
 import DataFreshnessBadge from "@/components/shared/DataFreshnessBadge";
 import type { FreshnessState } from "@/lib/data/freshness";
 import { cn } from "@/lib/utils";
@@ -34,6 +35,8 @@ interface Props {
   canImport: boolean;
   /** Map clé composite "magasin||secteur||famille_caisse" → suiviId (suivis actifs uniquement) */
   initialSuivisKeys: Record<string, string>;
+  /** profile.id de l'user connecté — pour comparer au responsable d'un suivi */
+  currentUserId: string;
 }
 
 // ─── Vue Rayons ───────────────────────────────────────────────────────────────
@@ -182,7 +185,7 @@ function VueRayons({
 }
 
 // ─── Composant principal ──────────────────────────────────────────────────────
-export default function AutresUView({ data: initialData, weeks, dateRange, freshness, canImport, initialSuivisKeys }: Props) {
+export default function AutresUView({ data: initialData, weeks, dateRange, freshness, canImport, initialSuivisKeys, currentUserId }: Props) {
   const router = useRouter();
   // Recalcul via Server Action quand les seuils changent
   const seuils      = useSeuils();
@@ -223,6 +226,34 @@ export default function AutresUView({ data: initialData, weeks, dateRange, fresh
   const suivis = useMemo(() => new Set(suivisMap.keys()), [suivisMap]);
   const [pendingKey, setPendingKey]       = useState<string | null>(null);
   const [, startTransition]               = useTransition();
+  // Modal de confirmation (cf. TendancesView — même logique) : s'ouvre quand
+  // l'user tente de retirer un suivi attribué à quelqu'un d'autre.
+  const [confirmState, setConfirmState] = useState<{
+    key: string;
+    suiviId: string;
+    responsableLabel: string;
+  } | null>(null);
+
+  async function doRetirer(key: string, suiviId: string) {
+    setPendingKey(key);
+    try {
+      const res = await retirerSuivi(suiviId);
+      if ("error" in res) {
+        console.error("[AutresUView] retirerSuivi:", res.error);
+        window.alert(humanizeSuiviError(res.error, "retirer"));
+        return;
+      }
+      setSuivisMap((prev) => {
+        const next = new Map(prev);
+        next.delete(key);
+        return next;
+      });
+      startTransition(() => router.refresh());
+    } finally {
+      setPendingKey(null);
+      setConfirmState(null);
+    }
+  }
 
   // humanizeSuiviError est maintenant importé depuis lib/data/suivi-errors.ts
   // (factorisé avec TendancesView et le hook useSuiviPanel).
@@ -234,24 +265,22 @@ export default function AutresUView({ data: initialData, weeks, dateRange, fresh
     const existingId = suivisMap.get(key);
 
     if (existingId) {
-      // ─── Retirer du suivi (soft-delete : statut = 'ignore') ─────────────
-      setPendingKey(key);
-      try {
-        const res = await retirerSuivi(existingId);
-        if ("error" in res) {
-          console.error("[AutresUView] retirerSuivi:", res.error);
-          window.alert(humanizeSuiviError(res.error, "retirer"));
-          return;
-        }
-        setSuivisMap((prev) => {
-          const next = new Map(prev);
-          next.delete(key);
-          return next;
-        });
-        startTransition(() => router.refresh());
-      } finally {
-        setPendingKey(null);
+      // ─── Retirer du suivi ─ check responsable → modal ou direct ─────────
+      const detail = await getSuivi(existingId);
+      if ("error" in detail) {
+        console.error("[AutresUView] getSuivi pre-retirer:", detail.error);
+        void doRetirer(key, existingId);
+        return;
       }
+      const resp = detail.data.responsable;
+      if (resp && resp.id !== currentUserId) {
+        const label = [resp.prenom, resp.nom].filter(Boolean).join(" ").trim()
+          || "un autre utilisateur";
+        setConfirmState({ key, suiviId: existingId, responsableLabel: label });
+        return;
+      }
+      void doRetirer(key, existingId);
+      return;
     } else {
       // ─── Créer un suivi depuis l'alerte ─────────────────────────────────
       const a = alerts.find((x) => alertKey(x) === key);
@@ -437,6 +466,16 @@ export default function AutresUView({ data: initialData, weeks, dateRange, fresh
           selectedAlert={selectedAlert}
           streakOrange={seuils.streakOrange}
           streakRouge={seuils.streakRouge}
+        />
+      )}
+
+      {confirmState && (
+        <ConfirmRetirerModal
+          isOpen={true}
+          responsableLabel={confirmState.responsableLabel}
+          submitting={pendingKey === confirmState.key}
+          onConfirm={() => doRetirer(confirmState.key, confirmState.suiviId)}
+          onClose={() => setConfirmState(null)}
         />
       )}
 

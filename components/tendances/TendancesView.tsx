@@ -8,7 +8,7 @@ import type { TendancesData, TendanceAlert } from "@/lib/data/types";
 import { alertKey } from "@/lib/data/types";
 import { formatMagasin, fmtPct, fmtPts, fmtEur } from "@/lib/data/tendancesCalculations";
 import { recomputeTendancesAction } from "@/app/(app)/actions";
-import { createSuiviFromTendance, retirerSuivi } from "@/app/actions/suivi";
+import { createSuiviFromTendance, retirerSuivi, getSuivi } from "@/app/actions/suivi";
 import { humanizeSuiviError } from "@/lib/data/suivi-errors";
 import { useSeuils } from "@/lib/hooks/useSeuils";
 import WeekPicker from "@/components/ui/WeekPicker";
@@ -16,6 +16,7 @@ import KpiCard from "@/components/dashboard/KpiCard";
 import Chip from "@/components/ui/Chip";
 import StreakBadge from "@/components/ui/StreakBadge";
 import SidePanel from "./SidePanel";
+import ConfirmRetirerModal from "./ConfirmRetirerModal";
 import DataFreshnessBadge from "@/components/shared/DataFreshnessBadge";
 import type { FreshnessState } from "@/lib/data/freshness";
 import { cn } from "@/lib/utils";
@@ -34,6 +35,8 @@ interface Props {
   canImport: boolean;
   /** Map clé composite "magasin||secteur||famille_caisse" → suiviId (suivis actifs uniquement) */
   initialSuivisKeys: Record<string, string>;
+  /** profile.id de l'user connecté — utilisé pour comparer au responsable d'un suivi */
+  currentUserId: string;
 }
 
 // ─── Methodologie Modal ──────────────────────────────────────────────────────
@@ -74,7 +77,7 @@ function MethodologieModal({ onClose }: { onClose: () => void }) {
 }
 
 // ─── Composant principal ──────────────────────────────────────────────────────
-export default function TendancesView({ data: initialData, weeks, dateRange, freshness, canImport, initialSuivisKeys }: Props) {
+export default function TendancesView({ data: initialData, weeks, dateRange, freshness, canImport, initialSuivisKeys, currentUserId }: Props) {
   const router = useRouter();
   // Recalcul via Server Action quand les seuils changent (lus depuis localStorage)
   const seuils = useSeuils();
@@ -127,6 +130,37 @@ export default function TendancesView({ data: initialData, weeks, dateRange, fre
   const [pendingKey, setPendingKey]       = useState<string | null>(null);
   const [, startTransition]               = useTransition();
   const [showMethodo, setShowMethodo]     = useState(false);
+  // Modal de confirmation — ouverte quand l'user tente de retirer un suivi
+  // attribué à quelqu'un d'autre (cas : admin groupement retirant le suivi
+  // du directeur d'un magasin). Le retirage "normal" (propre suivi) skip la modal.
+  const [confirmState, setConfirmState] = useState<{
+    key: string;
+    suiviId: string;
+    responsableLabel: string;
+  } | null>(null);
+
+  /** Exécute le retirage réel — partagé entre "retirage direct" et "retirage confirmé". */
+  async function doRetirer(key: string, suiviId: string) {
+    setPendingKey(key);
+    try {
+      const res = await retirerSuivi(suiviId);
+      if ("error" in res) {
+        console.error("[TendancesView] retirerSuivi:", res.error);
+        window.alert(humanizeSuiviError(res.error, "retirer"));
+        return;
+      }
+      setSuivisMap((prev) => {
+        const next = new Map(prev);
+        next.delete(key);
+        return next;
+      });
+      // Revalidation serveur (side effect sur /suivi si la page est en cache)
+      startTransition(() => router.refresh());
+    } finally {
+      setPendingKey(null);
+      setConfirmState(null);
+    }
+  }
 
   async function toggleSuivi(key: string) {
     // Debounce : ignore les clics pendant qu'une mutation est en cours sur cette clé
@@ -135,25 +169,27 @@ export default function TendancesView({ data: initialData, weeks, dateRange, fre
     const existingId = suivisMap.get(key);
 
     if (existingId) {
-      // ─── Retirer du suivi (soft-delete : statut = 'ignore') ─────────────
-      setPendingKey(key);
-      try {
-        const res = await retirerSuivi(existingId);
-        if ("error" in res) {
-          console.error("[TendancesView] retirerSuivi:", res.error);
-          window.alert(humanizeSuiviError(res.error, "retirer"));
-          return;
-        }
-        setSuivisMap((prev) => {
-          const next = new Map(prev);
-          next.delete(key);
-          return next;
-        });
-        // Revalidation serveur (side effect sur /suivi si la page est en cache)
-        startTransition(() => router.refresh());
-      } finally {
-        setPendingKey(null);
+      // ─── Retirer du suivi ────────────────────────────────────────────────
+      // Avant de retirer, on check le responsable : si ≠ user courant,
+      // on passe par une modal de confirmation (suivi partagé magasin,
+      // le retirage ferme pour tout le monde y compris le responsable).
+      const detail = await getSuivi(existingId);
+      if ("error" in detail) {
+        // Fallback : si on n'arrive pas à fetcher le detail, on bascule en direct
+        console.error("[TendancesView] getSuivi pre-retirer:", detail.error);
+        void doRetirer(key, existingId);
+        return;
       }
+      const resp = detail.data.responsable;
+      if (resp && resp.id !== currentUserId) {
+        const label = [resp.prenom, resp.nom].filter(Boolean).join(" ").trim()
+          || "un autre utilisateur";
+        setConfirmState({ key, suiviId: existingId, responsableLabel: label });
+        return;
+      }
+      // Cas nominal : suivi à moi → retirage direct sans modal
+      void doRetirer(key, existingId);
+      return;
     } else {
       // ─── Créer un suivi depuis l'alerte ─────────────────────────────────
       const alert = alerts.find((a) => alertKey(a) === key);
@@ -451,6 +487,17 @@ export default function TendancesView({ data: initialData, weeks, dateRange, fre
 
       {/* Methodologie modal */}
       {showMethodo && <MethodologieModal onClose={() => setShowMethodo(false)} />}
+
+      {/* Modal de confirmation retirer (suivi attribué à autre user) */}
+      {confirmState && (
+        <ConfirmRetirerModal
+          isOpen={true}
+          responsableLabel={confirmState.responsableLabel}
+          submitting={pendingKey === confirmState.key}
+          onConfirm={() => doRetirer(confirmState.key, confirmState.suiviId)}
+          onClose={() => setConfirmState(null)}
+        />
+      )}
 
       {/* Side panel */}
       {selectedAlert && (

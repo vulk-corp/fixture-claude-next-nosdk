@@ -7,12 +7,13 @@ import {
 } from "lucide-react";
 import { Suspense } from "react";
 import type { SuiviItem, SuiviStatut } from "@/lib/data/types";
-import { retirerSuivi } from "@/app/actions/suivi";
+import { retirerSuivi, getSuivi } from "@/app/actions/suivi";
 import KpiCard from "@/components/dashboard/KpiCard";
 import StreakBadge from "@/components/ui/StreakBadge";
 import Chip from "@/components/ui/Chip";
 import WeekPicker from "@/components/ui/WeekPicker";
 import SidePanel from "@/components/tendances/SidePanel";
+import ConfirmRetirerModal from "@/components/tendances/ConfirmRetirerModal";
 import DataFreshnessBadge from "@/components/shared/DataFreshnessBadge";
 import type { FreshnessState } from "@/lib/data/freshness";
 import { formatMagasin } from "@/lib/data/tendancesCalculations";
@@ -73,9 +74,11 @@ interface SuiviViewProps {
   freshness: FreshnessState;
   canImport: boolean;
   initialSuivis: SuiviItem[];
+  /** profile.id de l'user connecté — pour comparer au responsable */
+  currentUserId: string;
 }
 
-export default function SuiviView({ weeks, selectedWeek, dateRange, freshness, canImport, initialSuivis }: SuiviViewProps) {
+export default function SuiviView({ weeks, selectedWeek, dateRange, freshness, canImport, initialSuivis, currentUserId }: SuiviViewProps) {
   const [suivis, setSuivis]               = useState<SuiviItem[]>(initialSuivis);
   const [filterStatut, setFilterStatut]   = useState<SuiviStatut | "tous">("tous");
   const [filterMag, setFilterMag]         = useState("");
@@ -84,6 +87,12 @@ export default function SuiviView({ weeks, selectedWeek, dateRange, freshness, c
   const [hoveredBtnKey, setHoveredBtnKey] = useState<string | null>(null);
   const [pendingKey, setPendingKey]       = useState<string | null>(null);
   const [, startTransition]               = useTransition();
+  // Modal de confirmation — même pattern que TendancesView / AutresUView.
+  const [confirmState, setConfirmState]   = useState<{
+    key: string;
+    suiviId: string;
+    responsableLabel: string;
+  } | null>(null);
 
   const nbByStatut = useMemo(() => {
     const c = { en_attente: 0, en_cours: 0, resolu: 0 };
@@ -109,8 +118,50 @@ export default function SuiviView({ weeks, selectedWeek, dateRange, freshness, c
   const selectedItem = suivis.find((s) => s.key === selectedKey) ?? null;
 
   /**
+   * Exécute le retrait effectif d'un suivi (optimistic + BDD + rollback).
+   * Appelé soit directement (retrait d'un suivi dont l'user est responsable),
+   * soit après confirmation de la modal (retrait d'un suivi d'un tiers).
+   */
+  function doRetirer(key: string, suiviId: string) {
+    const snapshot = suivis;
+
+    // Optimistic : on retire immédiatement de la liste et on ferme le panel
+    setSuivis((prev) => prev.filter((s) => s.key !== key));
+    if (selectedKey === key) setSelectedKey(null);
+    setPendingKey(key);
+
+    startTransition(async () => {
+      try {
+        const res = await retirerSuivi(suiviId);
+        if ("error" in res) {
+          console.error("[SuiviView] retirerSuivi:", res.error);
+          // Rollback : la ligne revient dans la liste
+          setSuivis(snapshot);
+          const msg = res.error.toLowerCase().includes("row-level security") ||
+                      res.error.toLowerCase().includes("violates")
+            ? "Impossible de retirer ce suivi : droits insuffisants."
+            : `Échec du retrait : ${res.error}`;
+          window.alert(msg);
+        }
+      } catch (e) {
+        console.error("[SuiviView] retirerSuivi exception:", e);
+        setSuivis(snapshot);
+        window.alert("Erreur inattendue lors du retrait. Réessaye.");
+      } finally {
+        setPendingKey((k) => (k === key ? null : k));
+      }
+    });
+  }
+
+  /**
    * Retire un suivi : soft-delete BDD (statut = 'ignore') + retrait optimiste
    * de la liste locale. En cas d'échec server action, on restaure la ligne.
+   *
+   * Option C UX guard : avant le retrait, on fetch getSuivi pour comparer le
+   * responsable courant au currentUserId. Si c'est un tiers (admin qui retire
+   * un suivi attribué au directeur, par ex.), on ouvre la modal de confirmation
+   * avant d'exécuter le retrait — qui ferme le suivi pour tout le monde
+   * (shared au niveau magasin, pas par-user).
    *
    * Appelé depuis 2 endroits :
    *   - le bouton "Suivi" dans le tableau (hover → "Retirer")
@@ -133,39 +184,31 @@ export default function SuiviView({ weeks, selectedWeek, dateRange, freshness, c
     }
 
     const suiviId = item.id;
-    const snapshot = suivis;
 
-    // Optimistic : on retire immédiatement de la liste et on ferme le panel
-    setSuivis((prev) => prev.filter((s) => s.key !== key));
-    if (selectedKey === key) setSelectedKey(null);
-    setPendingKey(key);
-
-    startTransition(async () => {
-      try {
-        const res = await retirerSuivi(suiviId);
-        if ("error" in res) {
-          console.error("[SuiviView] retirerSuivi:", res.error);
-          // Rollback : la ligne revient dans la liste
-          setSuivis(snapshot);
-          // Feedback utilisateur : en SuiviView un retrait qui échoue est rare
-          // (le directeur ne voit que ses propres suivis via RLS SELECT), mais
-          // possible si la policy UPDATE refuse (ex : suivi partagé Autre U où
-          // tous peuvent retirer — attention la policy 008 directeur_write_shared_suivi
-          // couvre déjà ce cas).
-          const msg = res.error.toLowerCase().includes("row-level security") ||
-                      res.error.toLowerCase().includes("violates")
-            ? "Impossible de retirer ce suivi : droits insuffisants."
-            : `Échec du retrait : ${res.error}`;
-          window.alert(msg);
-        }
-      } catch (e) {
-        console.error("[SuiviView] retirerSuivi exception:", e);
-        setSuivis(snapshot);
-        window.alert("Erreur inattendue lors du retrait. Réessaye.");
-      } finally {
-        setPendingKey((k) => (k === key ? null : k));
+    // Pre-check : fetch le responsable_id actuel depuis la BDD.
+    // On ne peut pas se baser sur SuiviItem.responsable (display name) car
+    // on a besoin de l'ID pour comparer au currentUserId. Si le fetch échoue,
+    // on laisse passer (best-effort — la modal est une sécurité UX, pas de
+    // sécurité métier : la policy RLS reste le garde-fou réel).
+    try {
+      const detail = await getSuivi(suiviId);
+      if ("ok" in detail && detail.data.responsable && detail.data.responsable.id !== currentUserId) {
+        const r = detail.data.responsable;
+        const full = [r.prenom, r.nom].filter(Boolean).join(" ").trim();
+        setConfirmState({
+          key,
+          suiviId,
+          responsableLabel: full || "un autre utilisateur",
+        });
+        return;
       }
-    });
+    } catch (e) {
+      // Silencieux : on continue vers le retrait direct si le pre-check casse.
+      console.warn("[SuiviView] getSuivi pre-check failed:", e);
+    }
+
+    // Chemin par défaut : user est responsable (ou pas de responsable) → retrait direct.
+    doRetirer(key, suiviId);
   }
 
   function fmtDate(iso: string) {
@@ -211,6 +254,21 @@ export default function SuiviView({ weeks, selectedWeek, dateRange, freshness, c
           magasinId={null}
           onToggleSuivi={(key) => removeFromSuivi(key)}
           onClose={() => setSelectedKey(null)}
+        />
+      )}
+
+      {/* ── Modal confirmation "Retirer un suivi attribué à un tiers" ──────── */}
+      {confirmState && (
+        <ConfirmRetirerModal
+          isOpen={true}
+          responsableLabel={confirmState.responsableLabel}
+          submitting={pendingKey === confirmState.key}
+          onConfirm={() => {
+            const { key, suiviId } = confirmState;
+            setConfirmState(null);
+            doRetirer(key, suiviId);
+          }}
+          onClose={() => setConfirmState(null)}
         />
       )}
 

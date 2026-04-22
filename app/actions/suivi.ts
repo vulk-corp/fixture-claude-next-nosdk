@@ -163,6 +163,51 @@ interface CreateSuiviParams {
 }
 
 /**
+ * Cherche le directeur (role='directeur', actif=true) affecté à ce magasin.
+ * Utilisé pour auto-assigner le responsable d'un nouveau suivi.
+ *
+ * Règle métier (Nico, 2026-04-22) : quand un admin du groupement suit une
+ * tendance pour un magasin, c'est le directeur du magasin qui doit être
+ * responsable par défaut — on peut toujours réassigner manuellement ensuite.
+ * Fallback sur le créateur si aucun directeur affecté (cas edge).
+ *
+ * Si plusieurs directeurs sont affectés (rare), on prend le plus ancien
+ * (ORDER BY created_at ASC sur user_magasins).
+ *
+ * Utilise le client admin pour bypasser la RLS sur user_magasins (même
+ * pattern que listMagasinUsers).
+ */
+async function resolveDefaultResponsable(
+  magasinId: string,
+  creatorId: string,
+): Promise<string> {
+  const admin = await import("@supabase/supabase-js").then((m) =>
+    m.createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.SUPABASE_SERVICE_ROLE_KEY!,
+      { auth: { autoRefreshToken: false, persistSession: false } },
+    ),
+  );
+
+  const { data } = await admin
+    .from("user_magasins")
+    .select("user_id, created_at, profiles:profiles!user_magasins_user_id_fkey(id, role, actif)")
+    .eq("magasin_id", magasinId)
+    .order("created_at", { ascending: true });
+
+  type Row = {
+    user_id: string;
+    profiles: { id: string; role: string; actif: boolean } | null;
+  };
+
+  const directeur = ((data as unknown) as Row[] | null ?? []).find(
+    (r) => r.profiles?.role === "directeur" && r.profiles?.actif === true,
+  );
+
+  return directeur?.profiles?.id ?? creatorId;
+}
+
+/**
  * Crée un suivi depuis une tendance. On résout magasin_id via le nom.
  * Si un suivi actif existe déjà pour le même (magasin, secteur, famille),
  * on retourne son id sans en créer un nouveau (idempotent + garde-fou BDD).
@@ -206,9 +251,17 @@ export async function createSuiviFromTendance(
     return ok({ suiviId: existing[0].id, already: true });
   }
 
-  // 3. INSERT
-  // Auto-assign du responsable : par défaut, le user qui clique "Suivre"
-  // devient responsable. Modifiable ensuite via le dropdown du SidePanel.
+  // 3. Résoudre le responsable par défaut
+  //    Règle métier : directeur du magasin (pas le créateur) — permet qu'un
+  //    admin groupement qui "suit" une tendance pour un magasin déclenche
+  //    automatiquement une tâche attribuée au directeur de ce magasin, pas
+  //    à lui-même. Fallback sur le créateur si aucun directeur affecté.
+  const defaultResponsableId = await resolveDefaultResponsable(
+    magasin.id,
+    auth.userId,
+  );
+
+  // 4. INSERT
   const payload = {
     magasin_id: magasin.id,
     filiere: params.filiere,
@@ -220,7 +273,7 @@ export async function createSuiviFromTendance(
     evol: params.evol,
     ecart: params.ecart,
     created_by: auth.userId,
-    responsable_id: auth.userId,
+    responsable_id: defaultResponsableId,
   };
 
   // Cast forcé pour contourner l'inférence `never` du client typé

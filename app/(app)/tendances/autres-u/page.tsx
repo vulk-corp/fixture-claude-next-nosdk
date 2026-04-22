@@ -49,6 +49,7 @@ export default async function AutresUPage({ searchParams }: PageProps) {
         freshness={freshness}
         canImport={canImport}
         initialSuivisKeys={initialSuivisKeys}
+        currentUserId={profile.id}
       />
     </Suspense>
   );
