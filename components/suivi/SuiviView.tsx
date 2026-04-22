@@ -147,10 +147,21 @@ export default function SuiviView({ weeks, selectedWeek, dateRange, freshness, c
           console.error("[SuiviView] retirerSuivi:", res.error);
           // Rollback : la ligne revient dans la liste
           setSuivis(snapshot);
+          // Feedback utilisateur : en SuiviView un retrait qui échoue est rare
+          // (le directeur ne voit que ses propres suivis via RLS SELECT), mais
+          // possible si la policy UPDATE refuse (ex : suivi partagé Autre U où
+          // tous peuvent retirer — attention la policy 008 directeur_write_shared_suivi
+          // couvre déjà ce cas).
+          const msg = res.error.toLowerCase().includes("row-level security") ||
+                      res.error.toLowerCase().includes("violates")
+            ? "Impossible de retirer ce suivi : droits insuffisants."
+            : `Échec du retrait : ${res.error}`;
+          window.alert(msg);
         }
       } catch (e) {
         console.error("[SuiviView] retirerSuivi exception:", e);
         setSuivis(snapshot);
+        window.alert("Erreur inattendue lors du retrait. Réessaye.");
       } finally {
         setPendingKey((k) => (k === key ? null : k));
       }

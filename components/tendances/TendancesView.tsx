@@ -127,6 +127,30 @@ export default function TendancesView({ data: initialData, weeks, dateRange, fre
   const [, startTransition]               = useTransition();
   const [showMethodo, setShowMethodo]     = useState(false);
 
+  /**
+   * Traduit une erreur brute serveur (string) en message utilisateur lisible.
+   * Cas le plus fréquent : RLS refuse l'INSERT/UPDATE parce que le magasin
+   * n'est pas dans user_magasins du directeur connecté (ni Autre U partagé).
+   *
+   * On détecte par mot-clé plutôt que par code SQL : PostgREST ne remonte
+   * pas toujours un code propre à travers la pile, mais le message brut
+   * contient "row-level security policy" ou "violates".
+   */
+  function humanizeSuiviError(raw: string, action: "suivre" | "retirer"): string {
+    const msg = raw.toLowerCase();
+    if (msg.includes("row-level security") || msg.includes("violates")) {
+      return action === "suivre"
+        ? "Impossible de suivre cette tendance : tu n'es pas affecté à ce magasin."
+        : "Impossible de retirer ce suivi : droits insuffisants sur ce magasin.";
+    }
+    if (msg.includes("magasin introuvable")) {
+      return "Magasin introuvable côté base de données — signale-le à l'équipe.";
+    }
+    return action === "suivre"
+      ? `Échec de la mise en suivi : ${raw}`
+      : `Échec du retrait : ${raw}`;
+  }
+
   async function toggleSuivi(key: string) {
     // Debounce : ignore les clics pendant qu'une mutation est en cours sur cette clé
     if (pendingKey === key) return;
@@ -140,6 +164,7 @@ export default function TendancesView({ data: initialData, weeks, dateRange, fre
         const res = await retirerSuivi(existingId);
         if ("error" in res) {
           console.error("[TendancesView] retirerSuivi:", res.error);
+          window.alert(humanizeSuiviError(res.error, "retirer"));
           return;
         }
         setSuivisMap((prev) => {
@@ -172,6 +197,8 @@ export default function TendancesView({ data: initialData, weeks, dateRange, fre
         });
         if ("error" in res) {
           console.error("[TendancesView] createSuivi:", res.error);
+          // NB: `alert` ici = la variable locale TendanceAlert, pas window.alert
+          window.alert(humanizeSuiviError(res.error, "suivre"));
           return;
         }
         setSuivisMap((prev) => new Map(prev).set(key, res.data.suiviId));
