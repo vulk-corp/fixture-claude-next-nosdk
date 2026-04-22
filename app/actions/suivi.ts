@@ -20,6 +20,7 @@ import type {
   SuiviRow,
   SuiviActiviteRow,
   VSuiviRow,
+  Role,
 } from "@/lib/types/database";
 import type { SuiviDetail, MagasinUser } from "@/lib/types/suivi-panel";
 
@@ -171,7 +172,10 @@ interface CreateSuiviParams {
  * Règle métier (Nico, 2026-04-22) : quand un admin du groupement suit une
  * tendance pour un magasin, c'est le directeur du magasin qui doit être
  * responsable par défaut — on peut toujours réassigner manuellement ensuite.
- * Fallback sur le créateur si aucun directeur affecté (cas edge).
+ * Si aucun directeur actif n'est affecté au magasin → null ("non assigné"),
+ * PAS de fallback sur le créateur : un admin qui suit pour un magasin sans
+ * directeur identifié ne doit pas se retrouver assigné à sa propre place
+ * (c'est à lui de choisir explicitement qui prend la main).
  *
  * Si plusieurs directeurs sont affectés (rare), on prend le plus ancien
  * (ORDER BY created_at ASC sur user_magasins).
@@ -181,8 +185,7 @@ interface CreateSuiviParams {
  */
 async function resolveDefaultResponsable(
   magasinId: string,
-  creatorId: string,
-): Promise<string> {
+): Promise<string | null> {
   const admin = await import("@supabase/supabase-js").then((m) =>
     m.createClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -206,7 +209,7 @@ async function resolveDefaultResponsable(
     (r) => r.profiles?.role === "directeur" && r.profiles?.actif === true,
   );
 
-  return directeur?.profiles?.id ?? creatorId;
+  return directeur?.profiles?.id ?? null;
 }
 
 /**
@@ -257,11 +260,9 @@ export async function createSuiviFromTendance(
   //    Règle métier : directeur du magasin (pas le créateur) — permet qu'un
   //    admin groupement qui "suit" une tendance pour un magasin déclenche
   //    automatiquement une tâche attribuée au directeur de ce magasin, pas
-  //    à lui-même. Fallback sur le créateur si aucun directeur affecté.
-  const defaultResponsableId = await resolveDefaultResponsable(
-    magasin.id,
-    auth.userId,
-  );
+  //    à lui-même. Si aucun directeur identifié → null (non assigné) ; le
+  //    caller réassignera manuellement depuis le dropdown.
+  const defaultResponsableId = await resolveDefaultResponsable(magasin.id);
 
   // 4. INSERT
   const payload = {
@@ -515,18 +516,23 @@ export async function getSuivi(
 }
 
 /**
- * Liste les users rattachés à un magasin via user_magasins.
+ * Liste TOUS les users actifs de rôle admin|directeur dans la BDD.
  * Alimente le dropdown "Responsable" du SidePanel.
  *
- * RLS : seul un admin peut lister user_magasins — pour un directeur,
- * on passe par un JOIN qui traverse les RLS (select_user_magasins
- * laisse voir uniquement ses propres liaisons). Pour contourner, on
- * utilise le client admin : acceptable car la liste des membres d'un
- * magasin que le directeur connaît déjà (puisqu'il y est lui-même)
- * n'est pas une information sensible.
+ * Décision produit (Nico, 2026-04-22) : un admin (ou un directeur) doit
+ * pouvoir assigner un suivi à n'importe quel user admin/directeur actif,
+ * pas seulement ceux explicitement rattachés au magasin dans user_magasins.
+ * Motivation : agilité opérationnelle au sein du groupement (un directeur
+ * d'un autre magasin peut prendre temporairement la main, un admin peut
+ * se désigner lui-même, etc.).
  *
- * Cohérence avec l'assertRole : on vérifie quand même que le caller
- * est admin ou directeur actif avant de renvoyer la liste.
+ * `magasinId` est conservé pour :
+ *   1. Autorisation : un directeur ne peut obtenir la liste que s'il est
+ *      rattaché au magasin (empêche l'énumération de suivis cross-magasin).
+ *   2. Tri : le directeur du magasin (s'il existe) remonte en 1re position.
+ *
+ * RLS profiles : la table est lisible par admin seulement. On passe par
+ * le service_role pour que les directeurs puissent aussi remonter la liste.
  */
 export async function listMagasinUsers(
   magasinId: string,
@@ -534,8 +540,9 @@ export async function listMagasinUsers(
   const auth = await assertRole(["admin", "directeur"]);
   if (!auth.ok) return err(auth.error);
 
-  // Pour un directeur : vérifier qu'il est bien lié à ce magasin avant
-  // de lui laisser voir la liste des membres (évite l'énumération).
+  // Autorisation : un directeur doit être rattaché au magasin pour accéder
+  // au panel de ce magasin. On garde ce check même si la liste retournée
+  // n'est plus magasin-dépendante — c'est une garde d'accès au panel.
   const sb = await createClient();
   if (auth.role === "directeur") {
     const { data: link } = unwrap<{ magasin_id: string }[]>(
@@ -551,9 +558,7 @@ export async function listMagasinUsers(
     }
   }
 
-  // Client admin pour bypasser les RLS restrictives sur user_magasins.
-  // On ne renvoie QUE les champs non-sensibles (nom, prénom, rôle) —
-  // pas d'email ni de métadonnées auth.
+  // Client admin : bypass RLS profiles (lecture admin-only) + user_magasins.
   const admin = await import("@supabase/supabase-js").then((m) =>
     m.createClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -562,39 +567,49 @@ export async function listMagasinUsers(
     ),
   );
 
-  const { data, error } = await admin
+  // 1. Tous les profils admin/directeur actifs.
+  const { data: profilesData, error: profilesErr } = await admin
+    .from("profiles")
+    .select("id, nom, prenom, role, actif")
+    .in("role", ["admin", "directeur"])
+    .eq("actif", true);
+
+  if (profilesErr) return err(profilesErr.message);
+
+  // 2. Set des user_id rattachés au magasin courant (pour le tri).
+  const { data: linksData } = await admin
     .from("user_magasins")
-    .select("user_id, profiles:profiles!user_magasins_user_id_fkey(id, nom, prenom, role, actif)")
+    .select("user_id")
     .eq("magasin_id", magasinId);
 
-  if (error) return err(error.message);
+  const linkedIds = new Set<string>(
+    (linksData as { user_id: string }[] | null ?? []).map((l) => l.user_id),
+  );
 
-  type Row = {
-    profiles: {
-      id: string;
-      nom: string | null;
-      prenom: string | null;
-      role: "admin" | "directeur" | "uploader";
-      actif: boolean;
-    } | null;
+  type ProfileRow = {
+    id: string;
+    nom: string | null;
+    prenom: string | null;
+    role: "admin" | "directeur" | "uploader";
+    actif: boolean;
   };
 
-  // Cast via unknown : le typage PostgREST inféré par supabase-js voit la
-  // relation jointe comme un tableau (même pour un FK !-to-one), ce qui entre
-  // en conflit avec notre Row = { profiles: { ... } | null }. Forme réelle
-  // renvoyée en runtime : un seul objet (le FK est unique).
-  const users: MagasinUser[] = ((data as unknown) as Row[] | null ?? [])
-    .map((r) => r.profiles)
-    .filter((p): p is NonNullable<Row["profiles"]> => p !== null && p.actif)
+  const users: MagasinUser[] = ((profilesData as unknown) as ProfileRow[] | null ?? [])
     .map((p) => ({
       id: p.id,
       nom: p.nom,
       prenom: p.prenom,
       initiales: computeInitiales(p.prenom, p.nom),
-      role: p.role,
+      role: p.role as Role,
     }))
-    // Tri : directeurs d'abord, puis alphabétique prénom
+    // Tri à 3 niveaux :
+    //   1. Directeur du magasin courant en tête (user_magasins linked)
+    //   2. Puis tri par rôle : directeur > admin
+    //   3. Puis alphabétique sur prénom (ou nom à défaut)
     .sort((a, b) => {
+      const aLinked = linkedIds.has(a.id);
+      const bLinked = linkedIds.has(b.id);
+      if (aLinked !== bLinked) return aLinked ? -1 : 1;
       if (a.role !== b.role) {
         if (a.role === "directeur") return -1;
         if (b.role === "directeur") return 1;

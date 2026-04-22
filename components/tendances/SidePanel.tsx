@@ -457,7 +457,7 @@ export default function SidePanel({
                 <select
                   value={currentResponsableId ?? ""}
                   onChange={(e) => handleResponsableChange(e.target.value)}
-                  disabled={pending || loading || magasinUsers.length === 0}
+                  disabled={pending || loading}
                   className="w-full px-3 py-2 rounded-lg border border-border bg-background text-[12.5px] text-text-primary outline-none cursor-pointer focus:border-brand focus:bg-surface font-sans disabled:opacity-50 disabled:cursor-wait"
                 >
                   <option value="">— Non assigné —</option>
