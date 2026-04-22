@@ -6,7 +6,7 @@ import {
   Clock, Play, MapPin, EyeOff,
   Layers, LayoutGrid, Percent, Megaphone, Star, HelpCircle,
 } from "lucide-react";
-import type { TendanceAlert } from "@/lib/data/types";
+import { alertKey, type TendanceAlert } from "@/lib/data/types";
 import { formatMagasin, fmtPct, fmtPts, fmtEur } from "@/lib/data/tendancesCalculations";
 import { cn } from "@/lib/utils";
 import IconBadge from "@/components/ui/IconBadge";
@@ -96,7 +96,9 @@ export default function AutresUSidePanel({
 
   if (!alert) return null;
 
-  const key = `${alert.magasin}||${alert.secteur}||${alert.famille_caisse}`;
+  // Utilise alertKey() partagé pour garantir l'alignement avec la clé BDD
+  // (secteur null → "", pas "null" littéral — cf. commentaire dans types.ts).
+  const key = alertKey(alert);
   const isSuivi = suivis.has(key);
   const isPos = alert.caEnJeu >= 0;
   const isLong = alert.tag === "long" || alert.tag === "both";

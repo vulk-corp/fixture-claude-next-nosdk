@@ -6,7 +6,7 @@ import {
   Clock, Play, CheckCircle2, EyeOff,
   CalendarDays, Tag, Truck, ShoppingCart, AlertTriangle, BarChart2, HelpCircle,
 } from "lucide-react";
-import type { TendanceAlert } from "@/lib/data/types";
+import { alertKey, type TendanceAlert } from "@/lib/data/types";
 import { formatMagasin, fmtPct, fmtPts, fmtEur } from "@/lib/data/tendancesCalculations";
 import { cn } from "@/lib/utils";
 import IconBadge from "@/components/ui/IconBadge";
@@ -105,7 +105,9 @@ export default function SidePanel({
     setComment("");
   };
 
-  const key = `${alert.magasin}||${alert.secteur}||${alert.famille_caisse}`;
+  // Utilise alertKey() partagé pour garantir l'alignement avec la clé BDD
+  // (secteur null → "", pas "null" littéral — cf. commentaire dans types.ts).
+  const key = alertKey(alert);
   const isSuivi = suivis.has(key);
   const isFlop = alert.caEnJeu < 0;
   const isLong = alert.tag === "long" || alert.tag === "both";
