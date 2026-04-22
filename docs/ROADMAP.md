@@ -104,6 +104,15 @@ Si le trafic augmente : Redis / KV Vercel.
 - Ajouter page `/signup`
 - Politique d'approbation admin après inscription
 
+### 15. Custom domain Vercel — `zyouane.fr` + `preprod.zyouane.fr`
+En cours d'implémentation le 20/04. Choix final : apex `zyouane.fr` pour la prod (pas de site vitrine prévu court terme, on pourra le re-router plus tard si besoin).
+Étapes :
+- Vercel : ajouter `zyouane.fr` (+ auto-redirect `www.zyouane.fr`) sur branche `main`, ajouter `preprod.zyouane.fr` sur branche `preprod` via "Add Existing"
+- OVH : poser A record `@ → 76.76.21.21`, CNAME `www → cname.vercel-dns.com.`, CNAME `preprod → cname.vercel-dns.com.` dans la zone DNS `zyouane.fr` (ne pas toucher aux MX/TXT email)
+- Supabase prod + preprod : mettre à jour Site URL + Redirect URLs (ajouter les nouveaux domaines au whitelist)
+- Vercel env : changer `NEXT_PUBLIC_APP_URL` en `https://zyouane.fr` (Production) / `https://preprod.zyouane.fr` (Preview)
+- Redéploiement prod + preprod
+
 ---
 
 ## 🧱 Dette technique connue
