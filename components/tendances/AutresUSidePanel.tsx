@@ -5,27 +5,35 @@ import {
   X, Bookmark, BookmarkCheck, Flame,
   Clock, Play, MapPin, EyeOff,
   Layers, LayoutGrid, Percent, Megaphone, Star, HelpCircle,
+  Loader2,
 } from "lucide-react";
-import type { TendanceAlert } from "@/lib/data/types";
+import { alertKey, type TendanceAlert } from "@/lib/data/types";
 import { formatMagasin, fmtPct, fmtPts, fmtEur } from "@/lib/data/tendancesCalculations";
 import { cn } from "@/lib/utils";
 import IconBadge from "@/components/ui/IconBadge";
+import ResoluModal from "./ResoluModal";
+import { useSuiviPanel } from "@/lib/hooks/useSuiviPanel";
+import type { SuiviStatut } from "@/lib/types/database";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
-
-type Statut = "attente" | "en-cours" | "visite" | "ignore" | null;
 
 interface AutresUSidePanelProps {
   alert: TendanceAlert | null;
   suivis: Set<string>;
+  suiviId: string | null;
+  magasinId: string | null;
   onToggleSuivi: (key: string) => void;
   onClose: () => void;
 }
 
-// ─── Statut config ────────────────────────────────────────────────────────────
+// ─── Statut config (mapping BDD ↔ UI) ────────────────────────────────────────
+// Pour /tendances/autres-u, sémantique "Visité" = "le magasin a été visité,
+// donc la tâche est terminée". Côté BDD on stocke 'resolu'.
+// C'est le MÊME statut que "Résolu" dans /tendances — on change juste le
+// label affiché, pas la valeur persistée.
 
 const STATUTS: Array<{
-  key: Statut;
+  key: SuiviStatut;
   label: string;
   Icon: React.ElementType;
   activeCls: string;
@@ -33,7 +41,7 @@ const STATUTS: Array<{
   iconColor: string;
 }> = [
   {
-    key: "attente",
+    key: "en_attente",
     label: "En attente",
     Icon: Clock,
     activeCls: "bg-signal-long-light border-warning text-warning font-semibold",
@@ -41,7 +49,7 @@ const STATUTS: Array<{
     iconColor: "text-warning",
   },
   {
-    key: "en-cours",
+    key: "en_cours",
     label: "En cours",
     Icon: Play,
     activeCls: "bg-info-light border-info text-info font-semibold",
@@ -49,7 +57,7 @@ const STATUTS: Array<{
     iconColor: "text-info",
   },
   {
-    key: "visite",
+    key: "resolu", // ← BDD: 'resolu' ; UI: "Visité"
     label: "Visité",
     Icon: MapPin,
     activeCls: "bg-success-light border-success text-success font-semibold",
@@ -66,7 +74,12 @@ const STATUTS: Array<{
   },
 ];
 
-// ─── Hypothèse config ─────────────────────────────────────────────────────────
+// ─── Hypothèses config ───────────────────────────────────────────────────────
+// ⚠️ DETTE TECHNIQUE : ces hypothèses sont propres à la vue AutresU et
+// N'EXISTENT PAS dans l'enum BDD SuiviOrigine. Pour l'instant elles sont
+// conservées en state LOCAL et ne sont pas persistées (elles se perdent au
+// refresh). À traiter dans un ticket ultérieur : soit étendre l'enum BDD,
+// soit ajouter une colonne `origine_libre TEXT`.
 
 const HYPOTHESES: Array<{
   key: string;
@@ -87,25 +100,41 @@ const HYPOTHESES: Array<{
 export default function AutresUSidePanel({
   alert,
   suivis,
+  suiviId,
+  magasinId,
   onToggleSuivi,
   onClose,
 }: AutresUSidePanelProps) {
-  const [statut, setStatut] = useState<Statut>(null);
-  const [hypotheses, setHypotheses] = useState<Set<string>>(new Set());
+  const {
+    loading,
+    pending,
+    detail,
+    activity,
+    magasinUsers,
+    setStatut,
+    setResponsable,
+    resolve,
+    addComment,
+  } = useSuiviPanel(suiviId, magasinId);
+
   const [comment, setComment] = useState("");
+  const [resoluModalOpen, setResoluModalOpen] = useState(false);
+  // Hypothèses : state LOCAL non persisté (cf. commentaire HYPOTHESES ci-dessus)
+  const [hypotheses, setHypotheses] = useState<Set<string>>(new Set());
 
   if (!alert) return null;
 
-  const key = `${alert.magasin}||${alert.secteur}||${alert.famille_caisse}`;
+  const key = alertKey(alert);
   const isSuivi = suivis.has(key);
   const isPos = alert.caEnJeu >= 0;
   const isLong = alert.tag === "long" || alert.tag === "both";
   const isShort = alert.tag === "court" || alert.tag === "both";
-
-  // Évolution du groupement Sageau SA : evol − écart = evol_groupe
   const groupEvol = alert.evol - alert.ecart;
-
   const currentWeek = alert.weeks4?.[alert.weeks4.length - 1];
+
+  const currentStatut: SuiviStatut = detail?.statut ?? "en_attente";
+  const currentResponsableId: string | null = detail?.responsable?.id ?? null;
+  const currentStatutCfg = STATUTS.find((s) => s.key === currentStatut) ?? STATUTS[0];
 
   const toggleHypothese = (k: string) => {
     setHypotheses((prev) => {
@@ -116,7 +145,35 @@ export default function AutresUSidePanel({
     });
   };
 
-  const currentStatutCfg = STATUTS.find((s) => s.key === statut) ?? STATUTS[0];
+  const handleStatutClick = (nextStatut: SuiviStatut) => {
+    if (pending) return;
+    if (nextStatut === currentStatut) return;
+    if (nextStatut === "resolu") {
+      setResoluModalOpen(true);
+      return;
+    }
+    void setStatut(nextStatut).then(() => {
+      if (nextStatut === "ignore") onClose();
+    });
+  };
+
+  const handleResolve = async (summary: string) => {
+    await resolve(summary);
+    setResoluModalOpen(false);
+    onClose();
+  };
+
+  const handleResponsableChange = (userId: string) => {
+    if (pending) return;
+    void setResponsable(userId === "" ? null : userId);
+  };
+
+  const handleSendComment = async () => {
+    const trimmed = comment.trim();
+    if (!trimmed || pending) return;
+    await addComment(trimmed);
+    setComment("");
+  };
 
   return (
     <>
@@ -180,16 +237,18 @@ export default function AutresUSidePanel({
 
           {/* Header chips */}
           <div className="flex items-center gap-1.5">
-            {/* Statut chip */}
-            <span
-              className={cn(
-                "inline-flex items-center gap-1 px-2.5 py-[3px] rounded-full text-[10.5px] font-semibold border",
-                currentStatutCfg.activeCls
-              )}
-            >
-              <currentStatutCfg.Icon className="w-2.5 h-2.5" />
-              {currentStatutCfg.label}
-            </span>
+            {/* Statut chip (seulement si suivi) */}
+            {isSuivi && (
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1 px-2.5 py-[3px] rounded-full text-[10.5px] font-semibold border",
+                  currentStatutCfg.activeCls
+                )}
+              >
+                <currentStatutCfg.Icon className="w-2.5 h-2.5" />
+                {currentStatutCfg.label}
+              </span>
+            )}
 
             {/* Signal chip */}
             {isLong && (
@@ -300,39 +359,54 @@ export default function AutresUSidePanel({
           {/* SECTION : QUALIFICATION — visible uniquement si suivi */}
           {isSuivi && (
             <div className="px-5 py-4 border-b border-border">
-              <div className="text-[10px] font-bold uppercase tracking-section text-brand mb-3.5">
-                Qualification
+              <div className="flex items-center gap-2 mb-3.5">
+                <div className="text-[10px] font-bold uppercase tracking-section text-brand">
+                  Qualification
+                </div>
+                {loading && (
+                  <Loader2 className="w-3 h-3 text-text-dim animate-spin" />
+                )}
               </div>
 
               {/* Statut */}
               <div className="mb-4">
                 <div className="text-[10.5px] font-semibold text-text-dim mb-2">Statut</div>
                 <div className="flex items-center gap-1.5">
-                  {STATUTS.map(({ key: sk, label, Icon, activeCls, iconBg, iconColor }) => (
-                    <button
-                      key={sk as string}
-                      onClick={() => setStatut(statut === sk ? null : sk)}
-                      className={cn(
-                        "flex-1 flex items-center justify-center gap-1.5 py-[7px] px-1 rounded-full border-[1.5px] text-[11.5px] font-medium transition-all",
-                        statut === sk
-                          ? activeCls
-                          : "border-border text-text-dim hover:border-border/80 hover:text-text-muted bg-surface"
-                      )}
-                    >
-                      <IconBadge
-                        Icon={Icon}
-                        bgCls={statut === sk ? iconBg : "bg-background"}
-                        colorCls={statut === sk ? iconColor : "text-text-dim"}
-                      />
-                      {label}
-                    </button>
-                  ))}
+                  {STATUTS.map(({ key: sk, label, Icon, activeCls, iconBg, iconColor }) => {
+                    const isActive = currentStatut === sk;
+                    return (
+                      <button
+                        key={sk}
+                        onClick={() => handleStatutClick(sk)}
+                        disabled={pending || loading}
+                        className={cn(
+                          "flex-1 flex items-center justify-center gap-1.5 py-[7px] px-1 rounded-full border-[1.5px] text-[11.5px] font-medium transition-all",
+                          isActive
+                            ? activeCls
+                            : "border-border text-text-dim hover:border-border/80 hover:text-text-muted bg-surface",
+                          (pending || loading) && "opacity-50 cursor-wait",
+                        )}
+                      >
+                        <IconBadge
+                          Icon={Icon}
+                          bgCls={isActive ? iconBg : "bg-background"}
+                          colorCls={isActive ? iconColor : "text-text-dim"}
+                        />
+                        {label}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
-              {/* Hypothèses */}
+              {/* Hypothèses — LOCAL ONLY (non persistées en BDD, cf. HYPOTHESES) */}
               <div className="mb-4">
-                <div className="text-[10.5px] font-semibold text-text-dim mb-2">Hypothèses</div>
+                <div className="text-[10.5px] font-semibold text-text-dim mb-2">
+                  Hypothèses
+                  <span className="ml-2 font-normal text-text-dim/70 italic">
+                    (local — prochaine itération)
+                  </span>
+                </div>
                 <div className="grid grid-cols-2 gap-1.5">
                   {HYPOTHESES.map(({ key: hk, label, Icon, wide }) => {
                     const isActive = hypotheses.has(hk);
@@ -365,8 +439,23 @@ export default function AutresUSidePanel({
                 <div className="text-[10.5px] font-semibold text-text-dim mb-2">
                   Responsable
                 </div>
-                <select className="w-full px-3 py-2 rounded-lg border border-border bg-background text-[12.5px] text-text-primary outline-none cursor-pointer focus:border-brand focus:bg-surface font-sans">
-                  <option>Max Sageau</option>
+                <select
+                  value={currentResponsableId ?? ""}
+                  onChange={(e) => handleResponsableChange(e.target.value)}
+                  disabled={pending || loading || magasinUsers.length === 0}
+                  className="w-full px-3 py-2 rounded-lg border border-border bg-background text-[12.5px] text-text-primary outline-none cursor-pointer focus:border-brand focus:bg-surface font-sans disabled:opacity-50 disabled:cursor-wait"
+                >
+                  <option value="">— Non assigné —</option>
+                  {magasinUsers.map((u) => {
+                    const fullName =
+                      [u.prenom, u.nom].filter(Boolean).join(" ") || u.initiales;
+                    return (
+                      <option key={u.id} value={u.id}>
+                        {fullName}
+                        {u.role === "admin" ? " (admin)" : ""}
+                      </option>
+                    );
+                  })}
                 </select>
               </div>
             </div>
@@ -382,32 +471,135 @@ export default function AutresUSidePanel({
               {/* Composer */}
               <div className="flex items-start gap-2.5 mb-3.5">
                 <div className="w-[30px] h-[30px] rounded-full bg-brand flex items-center justify-center text-white text-[11px] font-bold flex-shrink-0">
-                  MS
+                  {detail?.responsable?.initiales ?? "—"}
                 </div>
                 <div className="flex-1">
                   <textarea
                     value={comment}
                     onChange={(e) => setComment(e.target.value)}
+                    onKeyDown={(e) => {
+                      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") void handleSendComment();
+                    }}
                     placeholder="Ajouter un commentaire…"
-                    className="w-full px-3 py-2 rounded-lg border border-border bg-background text-[12.5px] text-text-muted resize-none h-16 outline-none focus:border-brand focus:bg-surface focus:text-text-primary font-sans transition-colors"
+                    disabled={pending}
+                    className="w-full px-3 py-2 rounded-lg border border-border bg-background text-[12.5px] text-text-muted resize-none h-16 outline-none focus:border-brand focus:bg-surface focus:text-text-primary font-sans transition-colors disabled:opacity-60"
                   />
                   <div className="flex justify-end mt-1.5">
-                    <button className="px-3.5 py-[5px] rounded-lg bg-brand text-white text-[12px] font-semibold hover:bg-brand/90 transition-colors">
-                      Envoyer
+                    <button
+                      onClick={handleSendComment}
+                      disabled={!comment.trim() || pending}
+                      className="px-3.5 py-[5px] rounded-lg bg-brand text-white text-[12px] font-semibold hover:bg-brand/90 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      {pending ? "…" : "Envoyer"}
                     </button>
                   </div>
                 </div>
               </div>
 
-              {/* Log vide */}
-              <div className="text-[12px] text-text-dim text-center py-4 italic">
-                Aucune activité pour l&apos;instant
-              </div>
+              {/* Log activité */}
+              {loading ? (
+                <div className="text-[12px] text-text-dim text-center py-4 italic">
+                  Chargement de l&apos;activité…
+                </div>
+              ) : activity.length === 0 ? (
+                <div className="text-[12px] text-text-dim text-center py-4 italic">
+                  Aucune activité pour l&apos;instant
+                </div>
+              ) : (
+                <div className="flex flex-col gap-3">
+                  {activity.map((a) => (
+                    <ActivityItem key={a.id} row={a} />
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
         </div>
       </div>
+
+      {/* Modal de clôture — label adapté au contexte AutresU */}
+      <ResoluModal
+        isOpen={resoluModalOpen}
+        actionLabel="Marquer comme visité"
+        primaryLabel="Valider la visite"
+        onClose={() => setResoluModalOpen(false)}
+        onConfirm={handleResolve}
+        submitting={pending}
+      />
     </>
+  );
+}
+
+// ─── Sous-composant : rendu d'une ligne d'activité ───────────────────────────
+// NB: même rendu que dans SidePanel.tsx. Non factorisé pour l'instant car
+// le composant est volontairement collocé avec chaque panneau. Si un 3e
+// consommateur apparaît, extraire dans components/tendances/ActivityItem.tsx.
+
+function ActivityItem({ row }: { row: import("@/lib/types/database").SuiviActiviteRow }) {
+  const created = new Date(row.created_at);
+  const dateStr =
+    created.toLocaleDateString("fr-FR", {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    }) +
+    " · " +
+    created.toLocaleTimeString("fr-FR", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+
+  const authorInitiales = (row.author_name ?? "")
+    .split(" ")
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((s) => s[0])
+    .join("")
+    .toUpperCase() || "??";
+
+  let label: React.ReactNode = null;
+  if (row.type === "comment") {
+    label = <p className="text-[12px] text-text-primary whitespace-pre-wrap">{row.content}</p>;
+  } else if (row.type === "created") {
+    label = <p className="text-[12px] text-text-muted italic">a créé le suivi</p>;
+  } else if (row.type === "statut_change") {
+    label = (
+      <p className="text-[12px] text-text-muted italic">
+        a changé le statut : {row.from_value} → {row.to_value}
+      </p>
+    );
+  } else if (row.type === "responsable_change") {
+    label = <p className="text-[12px] text-text-muted italic">a changé le responsable</p>;
+  } else if (row.type === "origine_change") {
+    label = (
+      <p className="text-[12px] text-text-muted italic">
+        a changé l&apos;origine : {row.to_value ?? "—"}
+      </p>
+    );
+  } else if (row.type === "resolved") {
+    label = (
+      <p className="text-[12px] text-success whitespace-pre-wrap">
+        <strong>Visite validée :</strong> {row.content}
+      </p>
+    );
+  }
+
+  return (
+    <div className="flex items-start gap-2.5">
+      <div className="w-[30px] h-[30px] rounded-full bg-brand flex items-center justify-center text-white text-[11px] font-bold flex-shrink-0">
+        {authorInitiales}
+      </div>
+      <div className="flex-1 bg-background rounded-lg px-3 py-2 border border-border">
+        <div className="flex items-center justify-between mb-1">
+          <span className="text-[11px] font-semibold text-text-primary">
+            {row.author_name ?? "Inconnu"}
+          </span>
+          <span className="text-[10px] text-text-dim">{dateStr}</span>
+        </div>
+        {label}
+      </div>
+    </div>
   );
 }

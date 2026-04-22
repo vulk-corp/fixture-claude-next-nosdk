@@ -159,8 +159,14 @@ function applyOverride(
 }
 
 // ─── Helpers partagés ────────────────────────────────────────────────────────
+// ⚠️ DOIT rester aligné sur buildSuiviKey() dans app/actions/suivi.ts :
+//    secteur null/undefined → "" (pas "null" littéral via template string).
+//    Sinon la Set<key> côté UI ne matche jamais la Map renvoyée par
+//    listActiveSuivisKeys pour les lignes où secteur est null (typique des
+//    alertes Autres U sans secteur, mais aussi /tendances pour certaines
+//    familles sans rattachement secteur).
 export function alertKey(a: TendanceAlert): string {
-  return `${a.magasin}||${a.secteur}||${a.famille_caisse}`;
+  return `${a.magasin}||${a.secteur ?? ""}||${a.famille_caisse}`;
 }
 
 // ─── Suivi ────────────────────────────────────────────────────────────────────
@@ -175,6 +181,7 @@ export interface SuiviActivite {
 }
 
 export interface SuiviItem {
+  id?: string;                   // UUID BDD (optionnel pour compat mock)
   key: string;                   // `magasin||secteur||famille_caisse`
   magasin: string;
   filiere: string | null;

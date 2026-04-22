@@ -1,12 +1,15 @@
 "use client";
 
-import { useState, useMemo, useEffect, useRef, Suspense } from "react";
+import { useState, useMemo, useEffect, useRef, useTransition, Suspense } from "react";
+import { useRouter } from "next/navigation";
 import { Bookmark, BookmarkCheck, TrendingUp, LayoutList, Grid3X3, Search, X } from "lucide-react";
 import type { AutresUData, TendanceAlert } from "@/lib/data/types";
 import { alertKey } from "@/lib/data/types";
 import { formatMagasin, fmtPct, fmtPts, fmtEur } from "@/lib/data/tendancesCalculations";
 import { MAGASINS_EXTERNES_DEFAULT } from "@/lib/data/calculations";
 import { recomputeAutresUAction } from "@/app/(app)/actions";
+import { createSuiviFromTendance, retirerSuivi } from "@/app/actions/suivi";
+import { humanizeSuiviError } from "@/lib/data/suivi-errors";
 import { useSeuils } from "@/lib/hooks/useSeuils";
 import WeekPicker from "@/components/ui/WeekPicker";
 import KpiCard from "@/components/dashboard/KpiCard";
@@ -29,6 +32,8 @@ interface Props {
   dateRange: string;
   freshness: FreshnessState;
   canImport: boolean;
+  /** Map clé composite "magasin||secteur||famille_caisse" → suiviId (suivis actifs uniquement) */
+  initialSuivisKeys: Record<string, string>;
 }
 
 // ─── Vue Rayons ───────────────────────────────────────────────────────────────
@@ -177,7 +182,8 @@ function VueRayons({
 }
 
 // ─── Composant principal ──────────────────────────────────────────────────────
-export default function AutresUView({ data: initialData, weeks, dateRange, freshness, canImport }: Props) {
+export default function AutresUView({ data: initialData, weeks, dateRange, freshness, canImport, initialSuivisKeys }: Props) {
+  const router = useRouter();
   // Recalcul via Server Action quand les seuils changent
   const seuils      = useSeuils();
   const [data, setData] = useState<AutresUData>(initialData);
@@ -207,14 +213,74 @@ export default function AutresUView({ data: initialData, weeks, dateRange, fresh
 
   const [viewMode, setViewMode]           = useState<ViewMode>('tableau');
   const [selectedAlert, setSelectedAlert] = useState<TendanceAlert | null>(null);
-  const [suivis, setSuivis]               = useState<Set<string>>(new Set());
+  // Map clé composite → suiviId (suivis actifs). Hydratée depuis la BDD via le RSC.
+  // Même pattern que TendancesView : une Map pour retrouver le suiviId à partir
+  // de la clé UI ; un Set dérivé pour les `has()` et la compat des composants
+  // enfants (VueTableau / VueRayons / AutresUSidePanel) qui attendent Set<string>.
+  const [suivisMap, setSuivisMap]         = useState<Map<string, string>>(
+    () => new Map(Object.entries(initialSuivisKeys)),
+  );
+  const suivis = useMemo(() => new Set(suivisMap.keys()), [suivisMap]);
+  const [pendingKey, setPendingKey]       = useState<string | null>(null);
+  const [, startTransition]               = useTransition();
 
-  function toggleSuivi(key: string) {
-    setSuivis((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key); else next.add(key);
-      return next;
-    });
+  // humanizeSuiviError est maintenant importé depuis lib/data/suivi-errors.ts
+  // (factorisé avec TendancesView et le hook useSuiviPanel).
+
+  async function toggleSuivi(key: string) {
+    // Debounce : ignore les clics pendant qu'une mutation est en cours sur cette clé
+    if (pendingKey === key) return;
+
+    const existingId = suivisMap.get(key);
+
+    if (existingId) {
+      // ─── Retirer du suivi (soft-delete : statut = 'ignore') ─────────────
+      setPendingKey(key);
+      try {
+        const res = await retirerSuivi(existingId);
+        if ("error" in res) {
+          console.error("[AutresUView] retirerSuivi:", res.error);
+          window.alert(humanizeSuiviError(res.error, "retirer"));
+          return;
+        }
+        setSuivisMap((prev) => {
+          const next = new Map(prev);
+          next.delete(key);
+          return next;
+        });
+        startTransition(() => router.refresh());
+      } finally {
+        setPendingKey(null);
+      }
+    } else {
+      // ─── Créer un suivi depuis l'alerte ─────────────────────────────────
+      const a = alerts.find((x) => alertKey(x) === key);
+      if (!a) return;
+
+      setPendingKey(key);
+      try {
+        const res = await createSuiviFromTendance({
+          magasinNom:   a.magasin,
+          filiere:      a.filiere,
+          secteur:      a.secteur,
+          familleCaisse: a.famille_caisse,
+          tag:          a.tag,
+          streak:       a.streak,
+          caEnJeu:      a.caEnJeu,
+          evol:         a.evol,
+          ecart:        a.ecart,
+        });
+        if ("error" in res) {
+          console.error("[AutresUView] createSuivi:", res.error);
+          window.alert(humanizeSuiviError(res.error, "suivre"));
+          return;
+        }
+        setSuivisMap((prev) => new Map(prev).set(key, res.data.suiviId));
+        startTransition(() => router.refresh());
+      } finally {
+        setPendingKey(null);
+      }
+    }
   }
 
   const filtered = useMemo(() => {
@@ -378,6 +444,11 @@ export default function AutresUView({ data: initialData, weeks, dateRange, fresh
         <AutresUSidePanel
           alert={selectedAlert}
           suivis={suivis}
+          // suiviId : null si pas encore suivi (pas de fetch BDD), sinon id actif.
+          suiviId={suivisMap.get(alertKey(selectedAlert)) ?? null}
+          // magasinId : le hook useSuiviPanel résout magasin_id depuis le detail
+          // fetché — on passe null ici.
+          magasinId={null}
           onToggleSuivi={toggleSuivi}
           onClose={() => setSelectedAlert(null)}
         />

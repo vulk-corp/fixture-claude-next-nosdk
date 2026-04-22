@@ -5,6 +5,28 @@
 
 export type Role = "admin" | "directeur" | "uploader";
 
+// Aligné sur la migration 006 (CHECK constraints).
+// Note : le type TS existant dans lib/data/types.ts n'exposait que 3 statuts —
+// on ajoute 'ignore' ici car la BDD le supporte (soft-delete d'un suivi).
+export type SuiviStatut = "en_attente" | "en_cours" | "resolu" | "ignore";
+
+export type SuiviOrigine =
+  | "saisonnalite"
+  | "promo_concurrence"
+  | "rupture_fournisseur"
+  | "action_commerciale"
+  | "probleme_qualite"
+  | "conjoncture"
+  | "autre";
+
+export type SuiviActiviteType =
+  | "comment"
+  | "created"
+  | "statut_change"
+  | "responsable_change"
+  | "origine_change"
+  | "resolved";
+
 export interface Database {
   public: {
     Tables: {
@@ -206,6 +228,119 @@ export interface Database {
           },
         ];
       };
+      // ─── Suivi ────────────────────────────────────────────────────
+      suivi: {
+        Row: {
+          id: string;
+          magasin_id: string;
+          filiere: string | null;
+          secteur: string | null;
+          famille_caisse: string;
+          statut: SuiviStatut;
+          origine: SuiviOrigine | null;
+          responsable_id: string | null;
+          tag: "court" | "long" | "both" | null;
+          streak: number | null;
+          ca_en_jeu: string | null; // numeric → string (PostgREST)
+          evol: string | null;
+          ecart: string | null;
+          resolved_at: string | null;
+          resolved_summary: string | null;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          magasin_id: string;
+          filiere?: string | null;
+          secteur?: string | null;
+          famille_caisse: string;
+          statut?: SuiviStatut;
+          origine?: SuiviOrigine | null;
+          responsable_id?: string | null;
+          tag?: "court" | "long" | "both" | null;
+          streak?: number | null;
+          ca_en_jeu?: number | null;
+          evol?: number | null;
+          ecart?: number | null;
+          resolved_at?: string | null;
+          resolved_summary?: string | null;
+          created_by?: string | null;
+        };
+        Update: {
+          statut?: SuiviStatut;
+          origine?: SuiviOrigine | null;
+          responsable_id?: string | null;
+          resolved_summary?: string | null;
+          resolved_at?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "suivi_magasin_id_fkey";
+            columns: ["magasin_id"];
+            isOneToOne: false;
+            referencedRelation: "magasins";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "suivi_responsable_id_fkey";
+            columns: ["responsable_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "suivi_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      suivi_activite: {
+        Row: {
+          id: string;
+          suivi_id: string;
+          type: SuiviActiviteType;
+          content: string | null;
+          from_value: string | null;
+          to_value: string | null;
+          author_id: string | null;
+          author_name: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          suivi_id: string;
+          type: SuiviActiviteType;
+          content?: string | null;
+          from_value?: string | null;
+          to_value?: string | null;
+          author_id?: string | null;
+          author_name?: string | null;
+        };
+        Update: {
+          content?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "suivi_activite_suivi_id_fkey";
+            columns: ["suivi_id"];
+            isOneToOne: false;
+            referencedRelation: "suivi";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "suivi_activite_author_id_fkey";
+            columns: ["author_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
     };
     Views: {
       v_users_magasins: {
@@ -220,6 +355,36 @@ export interface Database {
           last_sign_in_at: string | null;
           invited_at: string | null;
           magasins: Array<{ id: string; nom: string }>;
+        };
+        Relationships: [];
+      };
+      v_suivi: {
+        Row: {
+          id: string;
+          magasin_id: string;
+          filiere: string | null;
+          secteur: string | null;
+          famille_caisse: string;
+          statut: SuiviStatut;
+          origine: SuiviOrigine | null;
+          responsable_id: string | null;
+          tag: "court" | "long" | "both" | null;
+          streak: number | null;
+          ca_en_jeu: string | null;
+          evol: string | null;
+          ecart: string | null;
+          resolved_at: string | null;
+          resolved_summary: string | null;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+          magasin_nom: string | null;
+          responsable_nom: string | null;
+          responsable_prenom: string | null;
+          responsable_initiales: string | null;
+          created_by_nom: string | null;
+          created_by_prenom: string | null;
+          nb_commentaires: number;
         };
         Relationships: [];
       };
@@ -240,3 +405,9 @@ export type UserWithMagasins =
 export type Magasin = Database["public"]["Tables"]["magasins"]["Row"];
 
 export type Profile = Database["public"]["Tables"]["profiles"]["Row"];
+
+export type SuiviRow = Database["public"]["Tables"]["suivi"]["Row"];
+export type SuiviInsert = Database["public"]["Tables"]["suivi"]["Insert"];
+export type SuiviActiviteRow = Database["public"]["Tables"]["suivi_activite"]["Row"];
+export type SuiviActiviteInsert = Database["public"]["Tables"]["suivi_activite"]["Insert"];
+export type VSuiviRow = Database["public"]["Views"]["v_suivi"]["Row"];

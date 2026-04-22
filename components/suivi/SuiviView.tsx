@@ -1,12 +1,13 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useTransition } from "react";
 import {
   Clock, Play, CheckCircle2,
   Bookmark, BookmarkCheck, Flame, TrendingDown,
 } from "lucide-react";
 import { Suspense } from "react";
 import type { SuiviItem, SuiviStatut } from "@/lib/data/types";
+import { retirerSuivi } from "@/app/actions/suivi";
 import KpiCard from "@/components/dashboard/KpiCard";
 import StreakBadge from "@/components/ui/StreakBadge";
 import Chip from "@/components/ui/Chip";
@@ -16,50 +17,6 @@ import DataFreshnessBadge from "@/components/shared/DataFreshnessBadge";
 import type { FreshnessState } from "@/lib/data/freshness";
 import { formatMagasin } from "@/lib/data/tendancesCalculations";
 import { cn } from "@/lib/utils";
-
-// ─── Mock data (remplace par Supabase ulterieurement) ─────────────────────────
-const MOCK_SUIVIS: SuiviItem[] = [
-  {
-    key: "SAVIGNY SUR ORGE||Epicerie||Cremerie LS",
-    magasin: "SAVIGNY SUR ORGE", filiere: "Epicerie", secteur: "Epicerie",
-    famille_caisse: "Cremerie LS", statut: "en_cours",
-    responsable: "Max Sageau", responsableInitiales: "MS",
-    tag: "long", streak: 5, caEnJeu: -12400, evol: -0.082, ecart: -0.031,
-    origines: [], activites: [], addedAt: "2026-03-10", updatedAt: "2026-04-13",
-  },
-  {
-    key: "ROCQUENCOURT||Boissons||Bieres et cidres",
-    magasin: "ROCQUENCOURT", filiere: "Boissons", secteur: "Boissons",
-    famille_caisse: "Bieres et cidres", statut: "en_attente",
-    responsable: null, responsableInitiales: null,
-    tag: "court", streak: 1, caEnJeu: -3200, evol: -0.044, ecart: -0.018,
-    origines: [], activites: [], addedAt: "2026-04-07", updatedAt: "2026-04-11",
-  },
-  {
-    key: "VERSAILLES||Charcuterie||Charcuterie trad.",
-    magasin: "VERSAILLES", filiere: "Charcuterie", secteur: "Charcuterie",
-    famille_caisse: "Charcuterie trad.", statut: "en_attente",
-    responsable: "Max Sageau", responsableInitiales: "MS",
-    tag: "long", streak: 2, caEnJeu: -7800, evol: -0.067, ecart: -0.024,
-    origines: [], activites: [], addedAt: "2026-03-31", updatedAt: "2026-04-10",
-  },
-  {
-    key: "LE CHESNAY POTTIER SU||Vins||Vins AOP region",
-    magasin: "LE CHESNAY POTTIER SU", filiere: "Vins", secteur: "Vins",
-    famille_caisse: "Vins AOP region", statut: "resolu",
-    responsable: "Max Sageau", responsableInitiales: "MS",
-    tag: "court", streak: 1, caEnJeu: -2100, evol: -0.028, ecart: -0.012,
-    origines: ["saisonnalite"], activites: [], addedAt: "2026-03-24", updatedAt: "2026-04-08",
-  },
-  {
-    key: "NOISY LE ROI SU||Epicerie||Epicerie sucree",
-    magasin: "NOISY LE ROI SU", filiere: "Epicerie", secteur: "Epicerie",
-    famille_caisse: "Epicerie sucree", statut: "en_attente",
-    responsable: null, responsableInitiales: null,
-    tag: "long", streak: 3, caEnJeu: -5600, evol: -0.051, ecart: -0.019,
-    origines: [], activites: [], addedAt: "2026-03-17", updatedAt: "2026-04-07",
-  },
-];
 
 // ─── Statut config ────────────────────────────────────────────────────────────
 const STATUT_CFG: Record<SuiviStatut, {
@@ -115,15 +72,18 @@ interface SuiviViewProps {
   dateRange: string;
   freshness: FreshnessState;
   canImport: boolean;
+  initialSuivis: SuiviItem[];
 }
 
-export default function SuiviView({ weeks, selectedWeek, dateRange, freshness, canImport }: SuiviViewProps) {
-  const [suivis, setSuivis]               = useState<SuiviItem[]>(MOCK_SUIVIS);
+export default function SuiviView({ weeks, selectedWeek, dateRange, freshness, canImport, initialSuivis }: SuiviViewProps) {
+  const [suivis, setSuivis]               = useState<SuiviItem[]>(initialSuivis);
   const [filterStatut, setFilterStatut]   = useState<SuiviStatut | "tous">("tous");
   const [filterMag, setFilterMag]         = useState("");
   const [filterResp, setFilterResp]       = useState("");
   const [selectedKey, setSelectedKey]     = useState<string | null>(null);
   const [hoveredBtnKey, setHoveredBtnKey] = useState<string | null>(null);
+  const [pendingKey, setPendingKey]       = useState<string | null>(null);
+  const [, startTransition]               = useTransition();
 
   const nbByStatut = useMemo(() => {
     const c = { en_attente: 0, en_cours: 0, resolu: 0 };
@@ -148,9 +108,64 @@ export default function SuiviView({ weeks, selectedWeek, dateRange, freshness, c
 
   const selectedItem = suivis.find((s) => s.key === selectedKey) ?? null;
 
-  function removeFromSuivi(key: string) {
+  /**
+   * Retire un suivi : soft-delete BDD (statut = 'ignore') + retrait optimiste
+   * de la liste locale. En cas d'échec server action, on restaure la ligne.
+   *
+   * Appelé depuis 2 endroits :
+   *   - le bouton "Suivi" dans le tableau (hover → "Retirer")
+   *   - la prop onToggleSuivi du SidePanel (mêmes sémantiques que TendancesView)
+   */
+  async function removeFromSuivi(key: string) {
+    // Debounce : ignore les clics pendant qu'une mutation est en cours
+    if (pendingKey === key) return;
+
+    const item = suivis.find((s) => s.key === key);
+    if (!item) return;
+
+    // Fallback legacy : si l'item n'a pas d'id BDD (ne devrait plus arriver en
+    // prod, mais la signature de SuiviItem marque id comme optionnel), on se
+    // contente d'un retrait local sans persister.
+    if (!item.id) {
+      setSuivis((prev) => prev.filter((s) => s.key !== key));
+      if (selectedKey === key) setSelectedKey(null);
+      return;
+    }
+
+    const suiviId = item.id;
+    const snapshot = suivis;
+
+    // Optimistic : on retire immédiatement de la liste et on ferme le panel
     setSuivis((prev) => prev.filter((s) => s.key !== key));
     if (selectedKey === key) setSelectedKey(null);
+    setPendingKey(key);
+
+    startTransition(async () => {
+      try {
+        const res = await retirerSuivi(suiviId);
+        if ("error" in res) {
+          console.error("[SuiviView] retirerSuivi:", res.error);
+          // Rollback : la ligne revient dans la liste
+          setSuivis(snapshot);
+          // Feedback utilisateur : en SuiviView un retrait qui échoue est rare
+          // (le directeur ne voit que ses propres suivis via RLS SELECT), mais
+          // possible si la policy UPDATE refuse (ex : suivi partagé Autre U où
+          // tous peuvent retirer — attention la policy 008 directeur_write_shared_suivi
+          // couvre déjà ce cas).
+          const msg = res.error.toLowerCase().includes("row-level security") ||
+                      res.error.toLowerCase().includes("violates")
+            ? "Impossible de retirer ce suivi : droits insuffisants."
+            : `Échec du retrait : ${res.error}`;
+          window.alert(msg);
+        }
+      } catch (e) {
+        console.error("[SuiviView] retirerSuivi exception:", e);
+        setSuivis(snapshot);
+        window.alert("Erreur inattendue lors du retrait. Réessaye.");
+      } finally {
+        setPendingKey((k) => (k === key ? null : k));
+      }
+    });
   }
 
   function fmtDate(iso: string) {
@@ -189,6 +204,11 @@ export default function SuiviView({ weeks, selectedWeek, dateRange, freshness, c
         <SidePanel
           alert={toAlert(selectedItem)}
           suivis={new Set([selectedItem.key])}
+          // suiviId : toujours présent ici (on liste des suivis BDD), fallback null
+          // au cas où un item legacy sans id traînerait — SuiviItem.id est optionnel.
+          suiviId={selectedItem.id ?? null}
+          // magasinId : résolu via getSuivi.detail.magasin_id par le hook.
+          magasinId={null}
           onToggleSuivi={(key) => removeFromSuivi(key)}
           onClose={() => setSelectedKey(null)}
         />
@@ -408,9 +428,11 @@ export default function SuiviView({ weeks, selectedWeek, dateRange, freshness, c
                       e.stopPropagation();
                       removeFromSuivi(s.key);
                     }}
+                    disabled={pendingKey === s.key}
                     title="Retirer du suivi"
                     className={cn(
                       "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-bold whitespace-nowrap transition-all",
+                      pendingKey === s.key && "opacity-60 cursor-wait",
                       isBtnHov
                         ? "bg-danger-light text-danger"
                         : "bg-info-light text-info"
