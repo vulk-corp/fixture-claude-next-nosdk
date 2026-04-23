@@ -73,7 +73,7 @@ export const NOM_UPERF_PREFILL: Record<string, string> = {
 // ─── Labels FR pour l'UI ────────────────────────────────────────
 export const APPARTENANCE_LABEL: Record<Appartenance, string> = {
   groupement: "Mon groupement",
-  reseau: "Réseau",
+  reseau: "Autres U",
 };
 
 export const ENSEIGNE_LABEL: Record<Enseigne, string> = {
