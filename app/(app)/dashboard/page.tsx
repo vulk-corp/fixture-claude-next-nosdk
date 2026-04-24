@@ -59,9 +59,12 @@ export default async function DashboardPage({ searchParams }: PageProps) {
   const suivisByMagasin: Record<string, number> = {};
   try {
     const supabase = await createClient();
+    // count: "estimated" au lieu de "exact" — Postgres utilise pg_class.reltuples
+    // (ANALYZE-based) au lieu d'un COUNT(*) full scan. Suffit pour un KPI "Tâches
+    // suivies" affiché en gros chiffre ; pas besoin d'être au suivi près.
     const { data: suivisRows, count } = await supabase
       .from("suivis")
-      .select("magasin", { count: "exact" })
+      .select("magasin", { count: "estimated" })
       .eq("statut", "actif");
     tachesSuivies = count ?? 0;
     (suivisRows ?? []).forEach((r: { magasin: string }) => {
