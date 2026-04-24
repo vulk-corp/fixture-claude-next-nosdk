@@ -6,43 +6,25 @@
 //   (uploader → /administration/imports, autres → /dashboard)
 //
 // Retourne { user, profile } pour éviter un re-fetch dans la page appelante.
+//
+// Note perf : le fetch user+profile est dédupliqué via React.cache
+// (cf. lib/auth/current-user.ts). Si le layout (app) appelle aussi
+// getCurrentUser() dans le même rendu, un seul round-trip Supabase est fait.
 
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
-import { createClient as createAdminClient } from "@supabase/supabase-js";
+import { getCurrentUser, type CurrentUserProfile } from "@/lib/auth/current-user";
 import type { Role } from "@/lib/types/database";
 
-function getAdminClient() {
-  return createAdminClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    { auth: { autoRefreshToken: false, persistSession: false } },
-  );
-}
-
-export interface AuthedProfile {
-  id: string;
-  role: Role;
-  nom: string | null;
-  prenom: string | null;
-  actif: boolean;
-}
+// Ré-export pour compat — certaines pages importaient AuthedProfile d'ici.
+export type AuthedProfile = CurrentUserProfile;
 
 export async function requireRole(allowedRoles: Role[]) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
+  const data = await getCurrentUser();
+  if (!data) redirect("/login");
 
-  const admin = getAdminClient();
-  const { data: profile } = await admin
-    .from("profiles")
-    .select("id, role, nom, prenom, actif")
-    .eq("id", user.id)
-    .single<AuthedProfile>();
+  const { user, profile } = data;
 
-  if (!profile || !profile.actif) redirect("/login");
+  if (!profile.actif) redirect("/login");
 
   if (!allowedRoles.includes(profile.role)) {
     // Uploader → sa home est la page d'imports, pas /dashboard
