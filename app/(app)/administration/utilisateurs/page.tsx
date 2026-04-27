@@ -3,6 +3,9 @@ import { createClient } from "@/lib/supabase/server";
 import { createClient as createAdminClient } from "@supabase/supabase-js";
 import { Users, Send, UserMinus } from "lucide-react";
 import UsersClient from "@/components/users/UsersClient";
+import HelpButton from "@/components/help/HelpButton";
+import PageGuide from "@/components/help/PageGuide";
+import { ADMIN_USERS_KPIS, ADMIN_USERS_GUIDE } from "@/lib/help/admin-utilisateurs";
 
 function getAdminClient() {
   return createAdminClient(
@@ -59,6 +62,7 @@ export default async function GererUtilisateursPage() {
         <h1 className="text-2xl font-bold tracking-tight text-text-primary">
           Gestion des utilisateurs
         </h1>
+        <PageGuide guide={ADMIN_USERS_GUIDE} />
       </div>
 
       {/* KPI Cards */}
@@ -68,8 +72,9 @@ export default async function GererUtilisateursPage() {
         <div className="bg-surface border border-border rounded-xl px-6 py-5 relative overflow-hidden">
           <div className="absolute left-0 inset-y-0 w-1 rounded-l-xl bg-success" />
           <div className="flex items-center justify-between mb-3.5">
-            <span className="text-[11px] font-semibold text-text-muted uppercase tracking-[0.07em]">
+            <span className="text-[11px] font-semibold text-text-muted uppercase tracking-[0.07em] inline-flex items-center">
               Utilisateurs actifs
+              <HelpButton def={ADMIN_USERS_KPIS.utilisateursActifs} />
             </span>
           </div>
           <div className="flex items-end justify-between">
@@ -86,8 +91,9 @@ export default async function GererUtilisateursPage() {
         <div className="bg-surface border border-border rounded-xl px-6 py-5 relative overflow-hidden">
           <div className="absolute left-0 inset-y-0 w-1 rounded-l-xl bg-warning" />
           <div className="flex items-center justify-between mb-3.5">
-            <span className="text-[11px] font-semibold text-text-muted uppercase tracking-[0.07em]">
+            <span className="text-[11px] font-semibold text-text-muted uppercase tracking-[0.07em] inline-flex items-center">
               Invitations en attente
+              <HelpButton def={ADMIN_USERS_KPIS.invitationsEnAttente} />
             </span>
           </div>
           <div className="flex items-end justify-between">
@@ -104,8 +110,9 @@ export default async function GererUtilisateursPage() {
         <div className="bg-surface border border-border rounded-xl px-6 py-5 relative overflow-hidden">
           <div className="absolute left-0 inset-y-0 w-1 rounded-l-xl bg-border" />
           <div className="flex items-center justify-between mb-3.5">
-            <span className="text-[11px] font-semibold text-text-muted uppercase tracking-[0.07em]">
+            <span className="text-[11px] font-semibold text-text-muted uppercase tracking-[0.07em] inline-flex items-center">
               Utilisateurs inactifs
+              <HelpButton def={ADMIN_USERS_KPIS.utilisateursInactifs} />
             </span>
           </div>
           <div className="flex items-end justify-between">

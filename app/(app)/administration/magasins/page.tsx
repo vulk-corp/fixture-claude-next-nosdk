@@ -3,6 +3,10 @@ import { Store, CheckCircle2, AlertTriangle, Star } from "lucide-react";
 import { getSeedMagasins } from "@/lib/data/magasins-mock";
 import { requireRole } from "@/lib/auth/require-role";
 import MagasinsClient from "@/components/magasins/MagasinsClient";
+import HelpButton from "@/components/help/HelpButton";
+import PageGuide from "@/components/help/PageGuide";
+import { ADMIN_MAGASINS_KPIS, ADMIN_MAGASINS_GUIDE } from "@/lib/help/admin-magasins";
+import type { KpiDef } from "@/lib/help/types";
 
 export const dynamic = "force-dynamic";
 
@@ -51,6 +55,7 @@ export default async function GererMagasinsPage() {
         <h1 className="text-2xl font-bold tracking-tight text-text-primary">
           Gestion des magasins
         </h1>
+        <PageGuide guide={ADMIN_MAGASINS_GUIDE} />
       </div>
 
       {/* KPI Cards */}
@@ -60,24 +65,28 @@ export default async function GererMagasinsPage() {
           value={total}
           accent="brand"
           icon={<Store className="w-[18px] h-[18px]" />}
+          helpDef={ADMIN_MAGASINS_KPIS.totalMagasins}
         />
         <KpiCard
           label="Mon groupement"
           value={nbGroupement}
           accent="info"
           icon={<Star className="w-[18px] h-[18px]" />}
+          helpDef={ADMIN_MAGASINS_KPIS.monGroupement}
         />
         <KpiCard
           label="Données OK"
           value={nbDataOk}
           accent="success"
           icon={<CheckCircle2 className="w-[18px] h-[18px]" />}
+          helpDef={ADMIN_MAGASINS_KPIS.donneesOk}
         />
         <KpiCard
           label="À raccorder / en retard"
           value={nbDataProblem}
           accent="warning"
           icon={<AlertTriangle className="w-[18px] h-[18px]" />}
+          helpDef={ADMIN_MAGASINS_KPIS.aRaccorder}
         />
       </div>
 
@@ -121,19 +130,22 @@ function KpiCard({
   value,
   accent,
   icon,
+  helpDef,
 }: {
   label: string;
   value: number;
   accent: Accent;
   icon: React.ReactNode;
+  helpDef?: KpiDef;
 }) {
   const s = ACCENT_STYLES[accent];
   return (
     <div className="bg-surface border border-border rounded-xl px-6 py-5 relative overflow-hidden">
       <div className={`absolute left-0 inset-y-0 w-1 rounded-l-xl ${s.barBg}`} />
       <div className="flex items-center justify-between mb-3.5">
-        <span className="text-[11px] font-semibold text-text-muted uppercase tracking-[0.07em]">
+        <span className="text-[11px] font-semibold text-text-muted uppercase tracking-[0.07em] inline-flex items-center">
           {label}
+          {helpDef && <HelpButton def={helpDef} />}
         </span>
       </div>
       <div className="flex items-end justify-between">

@@ -6,6 +6,8 @@ import type { SeuilsConfig, SeuilOverride, TendancesData } from "@/lib/data/type
 import { DEFAULT_SEUILS } from "@/lib/data/types";
 import { saveSeuils } from "@/lib/hooks/useSeuils";
 import { recomputeTendancesAction } from "@/app/(app)/actions";
+import PageGuide from "@/components/help/PageGuide";
+import { PARAMETRES_GUIDE } from "@/lib/help/parametres";
 
 // ─── Props (données pré-fetchées côté serveur) ────────────────────────────────
 interface Props {
@@ -195,6 +197,9 @@ export default function ParametresClient({ secteurs, secteurFamilles, latestWeek
           <h1 className="text-2xl font-semibold text-text-primary">Paramètres des seuils</h1>
         </div>
 
+        <div className="flex items-center gap-2.5 shrink-0">
+          <PageGuide guide={PARAMETRES_GUIDE} />
+
         {/* Bouton Méthodologie + popover */}
         <div className="relative shrink-0" ref={guideRef}>
           <button
@@ -263,6 +268,7 @@ export default function ParametresClient({ secteurs, secteurFamilles, latestWeek
               </div>
             </div>
           )}
+        </div>
         </div>
       </div>
 

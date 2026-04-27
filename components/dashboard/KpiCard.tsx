@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { TrendingDown, TrendingUp, ClipboardCheck } from "lucide-react";
 import { cn } from "@/lib/utils";
+import HelpButton from "@/components/help/HelpButton";
+import type { KpiDef } from "@/lib/help/types";
 
 type Variant = "danger" | "success" | "brand" | "info" | "warning";
 
@@ -18,6 +20,8 @@ interface KpiCardProps {
   /** onClick au lieu de lien */
   onClick?: () => void;
   className?: string;
+  /** Définition pour le tooltip "?" à côté du label (aide contextuelle). */
+  helpDef?: KpiDef;
 }
 
 const CONFIG: Record<Variant, {
@@ -86,6 +90,7 @@ export default function KpiCard({
   subtitle,
   onClick,
   className,
+  helpDef,
 }: KpiCardProps) {
   const cfg = CONFIG[variant];
   const isZero = count === 0;
@@ -95,8 +100,9 @@ export default function KpiCard({
     <>
       {/* Top row: label + optional tag */}
       <div className="flex items-center justify-between mb-3.5">
-        <span className="text-[11px] font-semibold uppercase tracking-label text-text-muted">
+        <span className="text-[11px] font-semibold uppercase tracking-label text-text-muted inline-flex items-center">
           {label}
+          {helpDef && <HelpButton def={helpDef} />}
         </span>
         {destLabel && (
           <span
