@@ -4,6 +4,8 @@ import type { MagasinEntry, Quadrant } from "@/lib/data/types";
 import { fmtK } from "@/lib/data/calculations";
 import StreakBadge from "@/components/ui/StreakBadge";
 import { cn } from "@/lib/utils";
+import HelpButton from "@/components/help/HelpButton";
+import { DASHBOARD_KPIS, type DashboardKpiKey } from "@/lib/help/dashboard";
 
 export interface MagasinActivity {
   suivis: number;
@@ -176,18 +178,30 @@ function StoreRow({
 }
 
 // ─── Table header ─────────────────────────────────────────────────────────────
+const HEADERS: Array<{ label: string; helpKey?: DashboardKpiKey }> = [
+  { label: "Magasin" },
+  { label: "CA sem.",  helpKey: "colCaSem" },
+  { label: "vs A-1",   helpKey: "colVsA1" },
+  { label: "vs Groupe", helpKey: "colVsGroupe" },
+  { label: "Statut",   helpKey: "colStatut" },
+  { label: "Durée",    helpKey: "colDuree" },
+  { label: "Activité", helpKey: "colActivite" },
+  { label: "" },
+];
+
 function TableHead() {
   return (
     <div
       className="grid bg-background-alt border-b border-border"
       style={{ gridTemplateColumns: GRID, padding: "9px 24px" }}
     >
-      {["Magasin", "CA sem.", "vs A-1", "vs Groupe", "Statut", "Durée", "Activité", ""].map((h, i) => (
+      {HEADERS.map((h, i) => (
         <div
-          key={h || `col-${i}`}
-          className="text-[10.5px] font-semibold uppercase tracking-label text-text-dim truncate"
+          key={h.label || `col-${i}`}
+          className="text-[10.5px] font-semibold uppercase tracking-label text-text-dim truncate inline-flex items-center"
         >
-          {h}
+          {h.label}
+          {h.helpKey && <HelpButton def={DASHBOARD_KPIS[h.helpKey]} size="sm" />}
         </div>
       ))}
     </div>

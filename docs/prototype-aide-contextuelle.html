@@ -1,0 +1,844 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Prototype — Aide contextuelle · Super U V2</title>
+<style>
+  /* ─── Design tokens (alignés sur guide-aide-contextuelle.md §5) ───────── */
+  :root{
+    --brand:#0CBDB5;
+    --brand-surface:#E7F9F8;
+    --surface:#FFFFFF;
+    --background:#F4F6F8;
+    --background-alt:#F9FAFB;
+    --border:#E2E6EA;
+    --text-primary:#1A1D23;
+    --text-muted:#6B7280;
+    --text-dim:#9CA3AF;
+    --warning:#F59E0B;
+    --warning-surface:#FEF6E7;
+    --danger:#EF4444;
+    --danger-surface:#FDECEC;
+    --success:#0BAF7C;
+    --success-surface:#E4F5EE;
+    --info:#3B82F6;
+    --info-surface:#EAF2FE;
+    --shadow-sm:0 1px 2px rgba(16,24,40,.05);
+    --shadow-md:0 4px 12px rgba(16,24,40,.08);
+  }
+
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,system-ui,sans-serif;
+    font-size:14px;color:var(--text-primary);background:var(--background);
+    -webkit-font-smoothing:antialiased;
+  }
+
+  /* ─── Layout page ─────────────────────────────────────────────────────── */
+  .app{max-width:1200px;margin:0 auto;padding:32px 24px 80px}
+  .page-head{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:24px}
+  .page-head h1{font-size:22px;font-weight:700;letter-spacing:-.03em;margin:0;display:flex;align-items:center;gap:10px}
+  .freshness{font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--success);background:var(--success-surface);padding:3px 8px;border-radius:6px}
+  .head-actions{display:flex;gap:10px;align-items:center}
+  .week-picker{display:inline-flex;align-items:center;gap:8px;padding:8px 14px;border:1px solid var(--border);border-radius:9px;background:var(--surface);font-size:13px;font-weight:600}
+  .week-picker .dates{color:var(--text-muted);font-weight:500}
+
+  /* Bouton Guide de la page */
+  .guide-btn{
+    display:inline-flex;align-items:center;gap:7px;
+    padding:8px 13px;border:1px solid var(--border);border-radius:9px;
+    background:var(--surface);color:var(--text-muted);
+    font-size:12.5px;font-weight:600;cursor:pointer;
+    transition:all .15s;
+  }
+  .guide-btn:hover{border-color:var(--brand);color:var(--brand);background:var(--brand-surface)}
+  .guide-btn .ico{display:inline-flex;width:14px;height:14px;border-radius:50%;border:1.5px solid currentColor;align-items:center;justify-content:center;font-size:9.5px;font-weight:700}
+
+  /* ─── Bouton ? (tooltip trigger) ──────────────────────────────────────── */
+  .help{
+    display:inline-flex;align-items:center;justify-content:center;
+    width:16px;height:16px;border-radius:50%;border:0;cursor:pointer;
+    background:var(--background);color:var(--text-dim);
+    font-size:10px;font-weight:700;line-height:1;padding:0;margin-left:6px;
+    transition:all .1s;
+    vertical-align:middle;
+  }
+  .help:hover{background:var(--border);color:var(--text-muted)}
+  .help[aria-expanded="true"]{background:var(--brand);color:#fff}
+
+  /* ─── KPI cards ───────────────────────────────────────────────────────── */
+  .kpi-row{display:grid;grid-template-columns:2fr auto 1fr;align-items:stretch;gap:0;margin-bottom:20px}
+  .kpi-left{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .kpi-sep{width:1px;background:var(--border);margin:0 24px}
+  .kpi-card{
+    position:relative;background:var(--surface);border:1px solid var(--border);border-radius:12px;
+    padding:20px 22px 20px 26px;box-shadow:var(--shadow-sm);
+  }
+  .kpi-card::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;border-radius:12px 0 0 12px}
+  .kpi-card.danger::before{background:var(--danger)}
+  .kpi-card.brand::before{background:var(--brand)}
+  .kpi-card.success::before{background:var(--success)}
+  .kpi-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+  .kpi-label{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--text-muted);display:inline-flex;align-items:center}
+  .kpi-tag{font-size:11px;font-weight:600;padding:3px 10px;border-radius:999px}
+  .kpi-tag.danger{background:var(--danger-surface);color:var(--danger)}
+  .kpi-tag.brand{background:var(--brand-surface);color:var(--brand)}
+  .kpi-tag.success{background:var(--success-surface);color:var(--success)}
+  .kpi-count{font-size:48px;font-weight:700;line-height:1;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+  .kpi-count.danger{color:var(--danger)}
+  .kpi-count.brand{color:var(--brand)}
+  .kpi-count.success{color:var(--success)}
+  .kpi-sub{font-size:11px;color:var(--text-dim);margin-top:6px}
+  .kpi-bottom{display:flex;align-items:flex-end;justify-content:space-between}
+
+  /* ─── CA Groupement bloc ──────────────────────────────────────────────── */
+  .ca-block{
+    background:var(--surface);border:1px solid var(--border);border-radius:12px;
+    padding:18px 24px;display:flex;align-items:center;gap:28px;flex-wrap:wrap;
+    box-shadow:var(--shadow-sm);margin-bottom:20px;
+  }
+  .ca-main{display:flex;flex-direction:column;gap:2px}
+  .ca-main .lbl{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--text-dim)}
+  .ca-main .val{font-size:30px;font-weight:700;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+  .ca-divider{width:1px;height:44px;background:var(--border)}
+  .ca-delta{display:flex;flex-direction:column;gap:4px}
+  .ca-delta .lbl{font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--text-dim)}
+  .ca-delta .pill{display:inline-flex;align-items:center;gap:4px;padding:2px 10px;border-radius:999px;font-weight:700;font-size:13px;font-variant-numeric:tabular-nums}
+  .ca-delta .pill.pos{background:var(--success-surface);color:var(--success)}
+  .ca-delta .pills{display:flex;gap:8px}
+  .ca-spark{margin-left:auto;display:flex;flex-direction:column;gap:6px}
+  .ca-spark .lbl{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--text-dim)}
+  .ca-spark .bars{display:flex;align-items:flex-end;gap:6px;height:60px}
+  .ca-spark .bar-col{display:flex;flex-direction:column;align-items:center;gap:2px}
+  .ca-spark .bar{width:14px;border-radius:2px 2px 0 0}
+  .ca-spark .bar.pos{background:var(--success)}
+  .ca-spark .bar.neg{background:var(--danger)}
+  .ca-spark .bar.current{outline:2px solid var(--brand);outline-offset:2px}
+  .ca-spark .wk{font-size:9px;color:var(--text-dim)}
+  .ca-spark .wk.current{color:var(--brand);font-weight:700}
+
+  /* ─── Tableau magasins ────────────────────────────────────────────────── */
+  .table-wrap{background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden;box-shadow:var(--shadow-sm)}
+  .thead,.trow{display:grid;grid-template-columns:minmax(160px,1fr) 120px 120px 110px 130px 80px 150px 40px;align-items:center;padding:10px 24px}
+  .thead{background:var(--background-alt);border-bottom:1px solid var(--border)}
+  .th{font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--text-dim);display:inline-flex;align-items:center}
+  .trow{padding:13px 24px;border-bottom:1px solid var(--border);position:relative}
+  .trow:last-child{border-bottom:0}
+  .trow::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px}
+  .trow.q1::before{background:var(--success)}
+  .trow.q2::before{background:var(--info)}
+  .trow.q3::before{background:var(--warning)}
+  .trow.q4::before{background:var(--danger)}
+  .mag{font-size:13px;font-weight:600}
+  .num{font-size:13px;font-variant-numeric:tabular-nums}
+  .num.pos{color:var(--success);font-weight:700}
+  .num.neg{color:var(--danger);font-weight:700}
+  .statut{display:inline-flex;align-items:center;padding:2px 8px;border-radius:6px;font-size:11px;font-weight:700}
+  .statut.q1{background:var(--success-surface);color:var(--success)}
+  .statut.q2{background:var(--info-surface);color:var(--info)}
+  .statut.q3{background:var(--warning-surface);color:var(--warning)}
+  .statut.q4{background:var(--danger-surface);color:var(--danger)}
+  .streak{font-size:11px;font-weight:700;color:var(--text-muted);background:var(--background);padding:2px 8px;border-radius:999px;display:inline-flex;align-items:center;gap:3px}
+  .act{display:inline-flex;gap:10px;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+  .act .c{display:inline-flex;align-items:center;gap:3px;color:var(--text-dim)}
+  .act .c.on{color:var(--info)}
+  .act .c.warn{color:var(--warning)}
+  .chev{color:var(--text-dim);justify-self:end}
+
+  /* ─── Tooltip popover (position:fixed) ────────────────────────────────── */
+  .tooltip{
+    position:fixed;z-index:1000;
+    width:340px;max-width:calc(100vw - 16px);
+    background:var(--surface);border:1px solid var(--border);border-radius:12px;
+    box-shadow:0 10px 30px rgba(16,24,40,.14);padding:16px 18px;
+    animation:tt-in .12s ease-out;
+  }
+  .tooltip-inner{overflow:auto}
+  /* Caret (petit triangle qui pointe vers le bouton) */
+  .tooltip::before,.tooltip::after{
+    content:"";position:absolute;left:var(--caret-x,20px);
+    width:0;height:0;border-left:7px solid transparent;border-right:7px solid transparent;
+  }
+  .tooltip[data-placement="below"]::before{
+    top:-7px;border-bottom:7px solid var(--border);
+  }
+  .tooltip[data-placement="below"]::after{
+    top:-6px;border-bottom:7px solid var(--surface);
+  }
+  .tooltip[data-placement="above"]::before{
+    bottom:-7px;border-top:7px solid var(--border);
+  }
+  .tooltip[data-placement="above"]::after{
+    bottom:-6px;border-top:7px solid var(--surface);
+  }
+  @keyframes tt-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+  .tt-section{margin-bottom:12px}
+  .tt-section:last-child{margin-bottom:0}
+  .tt-label{font-size:9.5px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--text-dim);margin-bottom:5px}
+  .tt-text{font-size:12.5px;color:var(--text-primary);line-height:1.5}
+  .tt-formula{
+    background:var(--background);border-radius:7px;padding:8px 10px;
+    font-family:"SF Mono",Menlo,Consolas,monospace;font-size:12px;color:var(--text-primary);
+    line-height:1.55;white-space:pre-wrap;
+  }
+  .tt-insight{
+    background:var(--brand-surface);border-left:3px solid var(--brand);
+    border-radius:6px;padding:8px 10px;font-size:12.5px;line-height:1.5;color:var(--text-primary);
+  }
+  .tt-title{font-size:13.5px;font-weight:700;margin:0 0 10px;letter-spacing:-.01em}
+
+  /* ─── Panneau Guide de la page ────────────────────────────────────────── */
+  .guide-overlay{
+    position:fixed;inset:0;background:rgba(16,24,40,.32);
+    opacity:0;pointer-events:none;transition:opacity .18s;z-index:900;
+  }
+  .guide-overlay.open{opacity:1;pointer-events:auto}
+  .guide-panel{
+    position:fixed;top:0;right:0;height:100vh;width:400px;max-width:100vw;
+    background:var(--surface);border-left:1px solid var(--border);
+    transform:translateX(100%);transition:transform .22s ease;
+    display:flex;flex-direction:column;z-index:910;
+  }
+  .guide-panel.open{transform:none}
+  .guide-header{background:var(--brand);color:#fff;padding:20px 22px;display:flex;justify-content:space-between;align-items:flex-start}
+  .guide-header .title{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.1em;opacity:.85}
+  .guide-header .page{font-size:18px;font-weight:700;letter-spacing:-.02em;margin-top:2px}
+  .guide-close{background:transparent;border:0;color:#fff;font-size:22px;cursor:pointer;line-height:1;padding:4px 8px;border-radius:6px}
+  .guide-close:hover{background:rgba(255,255,255,.18)}
+  .guide-body{flex:1;overflow-y:auto;padding:22px}
+  .gs{margin-bottom:26px}
+  .gs:last-child{margin-bottom:0}
+  .gs-title{display:flex;align-items:center;gap:8px;font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--text-muted);margin-bottom:10px}
+  .gs-title .num{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:var(--brand);color:#fff;font-size:10px}
+  .gs-body{font-size:13px;color:var(--text-primary);line-height:1.55}
+  .term{display:flex;gap:10px;align-items:flex-start;margin-bottom:10px}
+  .term-tag{flex-shrink:0;background:var(--brand-surface);color:var(--brand);padding:2px 8px;border-radius:6px;font-size:11.5px;font-weight:700;font-family:"SF Mono",Menlo,monospace;white-space:nowrap}
+  .term-def{font-size:12.5px;color:var(--text-primary);line-height:1.5}
+  .alert{background:var(--warning-surface);border-left:3px solid var(--warning);border-radius:6px;padding:10px 12px;margin-bottom:8px}
+  .alert .trigger{font-weight:700;font-size:12.5px}
+  .alert .action{font-size:12.5px;color:var(--text-primary);margin-top:2px}
+  .guide-footer{border-top:1px solid var(--border);padding:12px 22px;font-size:12px;color:var(--text-muted);display:flex;align-items:center;gap:6px}
+  .guide-footer a{color:var(--text-muted);text-decoration:none}
+  .guide-footer a:hover{color:var(--brand);text-decoration:underline}
+
+  /* ─── Notice prototype ────────────────────────────────────────────────── */
+  .notice{
+    background:#fff;border:1px dashed var(--brand);border-radius:10px;
+    padding:12px 16px;margin-bottom:24px;font-size:12.5px;color:var(--text-muted);
+  }
+  .notice b{color:var(--text-primary)}
+  .notice code{background:var(--background);padding:2px 5px;border-radius:4px;font-size:11.5px}
+</style>
+</head>
+<body>
+
+<div class="app">
+
+  <!-- ── Notice prototype ─────────────────────────────────────────────── -->
+  <div class="notice">
+    <b>Prototype.</b> Clique les <b>?</b> et le bouton <b>Guide de la page</b>.
+    Contenu unique dans <code>KPI_DEFS</code> / <code>PAGE_GUIDES</code> en bas du fichier.
+  </div>
+
+  <!-- ── Header ───────────────────────────────────────────────────────── -->
+  <div class="page-head">
+    <h1>
+      Tableau de bord
+      <span class="freshness">A JOUR · S17</span>
+    </h1>
+    <div class="head-actions">
+      <button class="guide-btn" id="openGuide">
+        <span class="ico">?</span> Guide de la page
+      </button>
+      <div class="week-picker">
+        Semaine 17 <span class="dates">· 20 – 26 avril 2026</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── KPI cards ────────────────────────────────────────────────────── -->
+  <div class="kpi-row">
+    <div class="kpi-left">
+      <div class="kpi-card danger">
+        <div class="kpi-top">
+          <span class="kpi-label">
+            Tendances à la baisse
+            <button class="help" data-kpi="tendancesBaisse" aria-expanded="false">?</button>
+          </span>
+          <span class="kpi-tag danger">Tendances ›</span>
+        </div>
+        <div class="kpi-bottom">
+          <div>
+            <span class="kpi-count danger">3</span>
+            <div class="kpi-sub">sur mes 3 magasins</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="kpi-card brand">
+        <div class="kpi-top">
+          <span class="kpi-label">
+            Tâches suivies
+            <button class="help" data-kpi="tachesSuivies" aria-expanded="false">?</button>
+          </span>
+          <span class="kpi-tag brand">Suivi ›</span>
+        </div>
+        <div class="kpi-bottom">
+          <div>
+            <span class="kpi-count brand">8</span>
+            <div class="kpi-sub">sur mes 3 magasins</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="kpi-sep"></div>
+
+    <div class="kpi-card success">
+      <div class="kpi-top">
+        <span class="kpi-label">
+          Benchmark Autres U
+          <button class="help" data-kpi="benchmarkAutresU" aria-expanded="false">?</button>
+        </span>
+        <span class="kpi-tag success">Autres U ›</span>
+      </div>
+      <div class="kpi-bottom">
+        <div>
+          <span class="kpi-count success">2</span>
+          <div class="kpi-sub">benchmark externe</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── CA Groupement ────────────────────────────────────────────────── -->
+  <div class="ca-block">
+    <div class="ca-main">
+      <span class="lbl">
+        CA Groupement S17
+        <button class="help" data-kpi="caGroupement" aria-expanded="false">?</button>
+      </span>
+      <span class="val">5,42 M€</span>
+    </div>
+
+    <div class="ca-divider"></div>
+
+    <div class="ca-delta">
+      <div class="lbl">
+        ⏱ vs même semaine A-1
+        <button class="help" data-kpi="deltaA1" aria-expanded="false">?</button>
+      </div>
+      <div class="pills">
+        <span class="pill pos">▲ +212 K€</span>
+        <span class="pill pos">+4,1%</span>
+      </div>
+    </div>
+
+    <div class="ca-spark">
+      <span class="lbl">
+        Évolution vs A-1
+        <button class="help" data-kpi="sparkline" aria-expanded="false">?</button>
+      </span>
+      <div class="bars">
+        <div class="bar-col"><div class="bar pos" style="height:22px"></div><span class="wk">S10</span></div>
+        <div class="bar-col"><div class="bar neg" style="height:30px"></div><span class="wk">S11</span></div>
+        <div class="bar-col"><div class="bar pos" style="height:14px"></div><span class="wk">S12</span></div>
+        <div class="bar-col"><div class="bar pos" style="height:36px"></div><span class="wk">S13</span></div>
+        <div class="bar-col"><div class="bar neg" style="height:18px"></div><span class="wk">S14</span></div>
+        <div class="bar-col"><div class="bar pos" style="height:28px"></div><span class="wk">S15</span></div>
+        <div class="bar-col"><div class="bar pos" style="height:42px"></div><span class="wk">S16</span></div>
+        <div class="bar-col"><div class="bar pos current" style="height:52px"></div><span class="wk current">S17</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Tableau magasins ─────────────────────────────────────────────── -->
+  <div class="table-wrap">
+    <div class="thead">
+      <div class="th">Magasin</div>
+      <div class="th">CA sem. <button class="help" data-kpi="colCaSem" aria-expanded="false">?</button></div>
+      <div class="th">vs A-1 <button class="help" data-kpi="colVsA1" aria-expanded="false">?</button></div>
+      <div class="th">vs Groupe <button class="help" data-kpi="colVsGroupe" aria-expanded="false">?</button></div>
+      <div class="th">Statut <button class="help" data-kpi="colStatut" aria-expanded="false">?</button></div>
+      <div class="th">Durée <button class="help" data-kpi="colDuree" aria-expanded="false">?</button></div>
+      <div class="th">Activité <button class="help" data-kpi="colActivite" aria-expanded="false">?</button></div>
+      <div class="th"></div>
+    </div>
+
+    <div class="trow q1">
+      <div class="mag">VAUCRESSON</div>
+      <div class="num">612 K€</div>
+      <div class="num pos">+18 K€</div>
+      <div class="num pos">+0,6 pts</div>
+      <div><span class="statut q1">✓ En forme</span></div>
+      <div><span class="streak">🔥 3 sem.</span></div>
+      <div><span class="act"><span class="c on">🔖 2</span><span class="c">📉 0</span><span class="c">📉 0</span></span></div>
+      <div class="chev">›</div>
+    </div>
+
+    <div class="trow q2">
+      <div class="mag">LE PORT MARLY SU</div>
+      <div class="num">478 K€</div>
+      <div class="num pos">+7 K€</div>
+      <div class="num neg">-0,8 pts</div>
+      <div><span class="statut q2">À surveiller</span></div>
+      <div><span class="streak">1 sem.</span></div>
+      <div><span class="act"><span class="c on">🔖 3</span><span class="c on">📉 1</span><span class="c">📉 0</span></span></div>
+      <div class="chev">›</div>
+    </div>
+
+    <div class="trow q3">
+      <div class="mag">LE CHESNAY POTTIER SU</div>
+      <div class="num">534 K€</div>
+      <div class="num neg">-9 K€</div>
+      <div class="num neg">-2,1 pts</div>
+      <div><span class="statut q3">À accompagner</span></div>
+      <div><span class="streak">2 sem.</span></div>
+      <div><span class="act"><span class="c on">🔖 1</span><span class="c">📉 0</span><span class="c warn">📉 2</span></span></div>
+      <div class="chev">›</div>
+    </div>
+
+    <div class="trow q4">
+      <div class="mag">SAVIGNY SUR ORGE</div>
+      <div class="num">421 K€</div>
+      <div class="num neg">-24 K€</div>
+      <div class="num neg">-5,3 pts</div>
+      <div><span class="statut q4">À redresser</span></div>
+      <div><span class="streak">🔥 4 sem.</span></div>
+      <div><span class="act"><span class="c">🔖 0</span><span class="c on">📉 3</span><span class="c warn">📉 1</span></span></div>
+      <div class="chev">›</div>
+    </div>
+  </div>
+
+</div>
+
+<!-- ── Guide panel (caché par défaut) ─────────────────────────────────── -->
+<div class="guide-overlay" id="guideOverlay"></div>
+<aside class="guide-panel" id="guidePanel" aria-hidden="true">
+  <div class="guide-header">
+    <div>
+      <div class="title">Guide de la page</div>
+      <div class="page" id="guidePageTitle">Tableau de bord</div>
+    </div>
+    <button class="guide-close" id="closeGuide" aria-label="Fermer">✕</button>
+  </div>
+  <div class="guide-body" id="guideBody"></div>
+  <div class="guide-footer">
+    💬 <a href="#">Signaler un problème sur cette page</a>
+  </div>
+</aside>
+
+<script>
+/* ════════════════════════════════════════════════════════════════════════
+   SOURCE UNIQUE — KPI_DEFS & PAGE_GUIDES
+   ----------------------------------------------------------------------
+   Toute l'aide de la page vit ici. Pour brancher côté React :
+     1. Exporter ces constantes depuis `lib/help/dashboard.ts`
+     2. La fonction qui calcule chaque KPI (`computeKpiCounts`, etc.) importe
+        la même constante pour son label → un seul point de vérité.
+     3. Les composants `<KpiCard>`, `<CaGroupement>`, `<MagasinsTable>`
+        passent simplement la clé (`"tendancesBaisse"`, `"colVsGroupe"`, …)
+        à un composant `<HelpButton kpi={...} />` partagé.
+   ════════════════════════════════════════════════════════════════════════ */
+
+const KPI_DEFS = {
+
+  /* ───────────── KPI cards ───────────── */
+
+  tendancesBaisse: {
+    title: "Tendances à la baisse",
+    definition:
+      "Couples (magasin × famille) en chute anormale vs A-1, au-delà de l'évolution moyenne de la famille sur le groupement.",
+    formula:
+`Pour chaque (magasin, secteur, famille) :
+  evol = (CA 2026 − CA 2025) / CA 2025
+  z    = (evol − moy_famille) / écart-type_famille
+Compté si : |z| > 2  ET  CA en jeu < 0  ET  pas flaggé en S-1`,
+    example:
+      "Famille « Liquides » chez LE CHESNAY POTTIER : −11% vs A-1, famille à +1,8% sur le groupement → z = −2,4 → 1 tendance.",
+    retenir:
+      "Ne compte QUE les nouvelles alertes de la semaine. Pour les alertes installées → page Tendances."
+  },
+
+  tachesSuivies: {
+    title: "Tâches suivies",
+    definition:
+      "Actions ouvertes dans le module Suivi sur tes magasins. Active = ni résolue, ni archivée.",
+    formula:
+`COUNT(suivis)
+  WHERE statut = 'actif'
+    AND magasin ∈ {magasins du user}`,
+    example:
+      "VAUCRESSON 2 + LE PORT MARLY 3 + LE CHESNAY POTTIER 1 = 6 actions. Les suivis fermés ne sont plus comptés.",
+    retenir:
+      "Un chiffre qui monte ≠ mauvais : on agit. Le vrai signal, c'est l'âge moyen des tâches."
+  },
+
+  benchmarkAutresU: {
+    title: "Benchmark Autres U",
+    definition:
+      "Performances remarquables détectées chez les supermarchés U externes, mesurées contre les familles du groupement.",
+    formula:
+`Pour chaque (mag. externe, famille) :
+  evol_ext = (CA 2026 − CA 2025) / CA 2025
+  z = (evol_ext − moy_famille_Sageau) / écart-type_famille_Sageau
+Compté si |z| > 2`,
+    example:
+      "Famille « Bio » chez SUPER U PARIS CUSTINE : +22% vs +3% sur le groupement → z = +2,7 → 1 perf notable.",
+    retenir:
+      "Jamais scopé par magasin : c'est une source d'idées, pas un périmètre d'action."
+  },
+
+  /* ───────────── CA Groupement ───────────── */
+
+  caGroupement: {
+    title: "CA Groupement S17",
+    definition:
+      "CA HT total des 10 supermarchés Sageau sur la semaine. S17 = 20 → 26 avril 2026.",
+    formula:
+`CA Groupement S = Σ CA(magasin, S)
+  pour magasin ∈ MAGASINS_SAGEAU`,
+    example:
+      "S17 : VAUCRESSON 612 K€ + POTTIER 534 K€ + PORT MARLY 478 K€ + … = 5,42 M€.",
+    retenir:
+      "Toujours comparer à A-1, jamais à la semaine précédente (saisonnalité, jours fériés)."
+  },
+
+  deltaA1: {
+    title: "Écart vs même semaine A-1",
+    definition:
+      "Écart € / % entre CA de la semaine et CA de la même semaine A-1. Neutralise la saisonnalité.",
+    formula:
+`Δ€ = CA(S, 2026) − CA(S, 2025)
+Δ% = Δ€ / CA(S, 2025)`,
+    example:
+      "S17 2026 : 5,42 M€. S17 2025 : 5,21 M€. Écart = +212 K€ / +4,1%.",
+    retenir:
+      "+4% régulier = bon. +10% isolé = souvent un décalage de jour férié, vérifier la sparkline."
+  },
+
+  sparkline: {
+    title: "Évolution vs A-1 — 8 semaines",
+    definition:
+      "Évolution hebdo vs A-1 sur 8 semaines. Vert = +, rouge = −, hauteur = amplitude.",
+    formula:
+`Pour chaque semaine S :
+  evol(S) = (CA_grp 2026 − CA_grp 2025) / CA_grp 2025
+Hauteur = amplitude relative au max de la fenêtre.`,
+    example:
+      "6 semaines vertes, 2 rouges (S11, S14). Tendance ascendante, S17 au plus haut.",
+    retenir:
+      "3 rouges d'affilée = structurel. 1 isolée = accident."
+  },
+
+  /* ───────────── Colonnes tableau ───────────── */
+
+  colCaSem: {
+    title: "CA sem.",
+    definition: "CA TTC du magasin sur la semaine, somme de toutes les familles.",
+    formula: "CA(magasin, S) = Σ CA(magasin, S, famille)",
+    example: "VAUCRESSON S17 : 612 K€.",
+    retenir: "Comparer à A-1, jamais à la semaine précédente."
+  },
+
+  colVsA1: {
+    title: "vs A-1",
+    definition: "Écart € entre CA du magasin cette semaine et CA même semaine A-1.",
+    formula: "Δ€ = CA(magasin, S, 2026) − CA(magasin, S, 2025)",
+    example: "VAUCRESSON : 612 − 594 = +18 K€. SAVIGNY : 421 − 445 = −24 K€.",
+    retenir: "Vert = progresse en absolu. Ne dit rien du relatif → lire aussi vs Groupe."
+  },
+
+  colVsGroupe: {
+    title: "vs Groupe (en points)",
+    definition:
+      "Écart en points entre l'évolution du magasin et celle du groupement. Un magasin peut progresser (+1%) mais décrocher (−3 pts si le groupe fait +4%).",
+    formula:
+`evol_mag   = (CA_mag 2026 − CA_mag 2025) / CA_mag 2025
+evol_grp   = (CA_grp 2026 − CA_grp 2025) / CA_grp 2025
+Δ pts      = (evol_mag − evol_grp) × 100`,
+    example:
+      "LE PORT MARLY : +1,5% vs groupe à +4,1% → −2,6 pts. Progresse, mais moins que ses pairs.",
+    retenir:
+      "LA colonne de pilotage : rouge ici = décrochage, même si vs A-1 est positif."
+  },
+
+  colStatut: {
+    title: "Statut (quadrant)",
+    definition:
+      "4 statuts croisant vs A-1 (absolu) et vs Groupe (relatif). Dicte la priorité d'action.",
+    formula:
+`q1 « En forme »     : evol_mag > 0  ET  evol_mag > evol_grp
+q2 « À surveiller »  : evol_mag > 0  ET  evol_mag ≤ evol_grp
+q3 « À accompagner » : evol_mag ≤ 0  ET  evol_mag > evol_grp
+q4 « À redresser »   : evol_mag ≤ 0  ET  evol_mag ≤ evol_grp`,
+    example:
+      "VAUCRESSON : +3,0% vs groupe à +4,1% → positif mais < groupe → « À surveiller ». SAVIGNY : −5,1% → « À redresser ».",
+    retenir:
+      "Priorité : q4 (rouge) puis q3 (orange). Le tableau est déjà trié dans cet ordre."
+  },
+
+  colDuree: {
+    title: "Durée (streak)",
+    definition:
+      "Semaines consécutives dans le même statut. Distingue l'accident de la tendance installée.",
+    formula:
+`streak = 1
+pour chaque S-1, S-2, … :
+  si statut(S-i) == statut(S) : streak += 1
+  sinon : stop`,
+    example:
+      "SAVIGNY « À redresser » depuis S14 → 🔥 4 sem. > 3 avec 🔥 = structurel.",
+    retenir:
+      "1 sem. = surveiller. 3+ sem. = visite terrain + plan d'action formel."
+  },
+
+  colActivite: {
+    title: "Activité",
+    definition:
+      "3 compteurs : suivis actifs 🔖, tendances courtes 📉 bleue, tendances longues 📉 orange.",
+    formula:
+`🔖 suivis = COUNT(suivis WHERE statut='actif' AND magasin=X)
+📉 court  = tendances détectées sur 1–3 semaines
+📉 long   = tendances installées depuis > 4 semaines`,
+    example:
+      "SAVIGNY : 🔖 0 · 📉 3 court · 📉 1 long → signaux là, aucune action → créer un suivi.",
+    retenir:
+      "Beaucoup de 📉 avec 🔖 = 0 : signaux non traités, drapeau rouge."
+  },
+};
+
+const PAGE_GUIDES = {
+  dashboard: {
+    titre: "Tableau de bord",
+
+    objectif:
+      "Vision hebdo du groupement en un écran : qui performe, qui décroche, où sont les actions. En 30 secondes, savoir si la semaine est propre ou s'il faut creuser.",
+
+    termes: [
+      { tag: "Sageau",    def: "Le groupement de 10 supermarchés que tu pilotes." },
+      { tag: "Autres U",  def: "Supermarchés U externes, utilisés comme benchmark." },
+      { tag: "vs A-1",    def: "Comparaison à la même semaine A-1 (neutralise la saisonnalité)." },
+      { tag: "vs Groupe", def: "Écart du magasin par rapport à la moyenne du groupement." },
+      { tag: "Quadrant",  def: "4 statuts : En forme / À surveiller / À accompagner / À redresser." },
+    ],
+
+    quandAgir: [
+      { trigger: "Tendances à la baisse ≥ 3",
+        action:  "Page Tendances → filtrer mes magasins → créer un suivi par alerte nouvelle." },
+      { trigger: "Un magasin « À redresser » depuis ≥ 3 semaines",
+        action:  "Visite terrain + plan d'action la semaine suivante. Ne pas laisser traîner." },
+      { trigger: "Groupe vs A-1 ≤ 0% deux semaines d'affilée",
+        action:  "Point d'équipe : saisonnalité, promos concurrentes, calendrier." },
+    ],
+  },
+};
+
+/* ════════════════════════════════════════════════════════════════════════
+   LOGIQUE UI — tooltips + panneau guide
+   ════════════════════════════════════════════════════════════════════════ */
+
+let activeTooltip = null;
+let activeBtn = null;
+
+function closeTooltip() {
+  if (activeTooltip) { activeTooltip.remove(); activeTooltip = null; }
+  if (activeBtn) { activeBtn.setAttribute("aria-expanded", "false"); activeBtn = null; }
+}
+
+function openTooltip(btn) {
+  const kpi = btn.dataset.kpi;
+  const def = KPI_DEFS[kpi];
+  if (!def) return;
+
+  closeTooltip();
+
+  const tt = document.createElement("div");
+  tt.className = "tooltip";
+  tt.innerHTML = `
+    <div class="tooltip-inner">
+      <h3 class="tt-title">${def.title}</h3>
+      <div class="tt-section">
+        <div class="tt-label">Définition</div>
+        <div class="tt-text">${def.definition}</div>
+      </div>
+      <div class="tt-section">
+        <div class="tt-label">Calcul</div>
+        <div class="tt-formula">${def.formula}</div>
+      </div>
+      <div class="tt-section">
+        <div class="tt-label">Exemple</div>
+        <div class="tt-text">${def.example}</div>
+      </div>
+      <div class="tt-section">
+        <div class="tt-label">À retenir</div>
+        <div class="tt-insight">${def.retenir}</div>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(tt);
+
+  positionTooltip(tt, btn);
+
+  btn.setAttribute("aria-expanded", "true");
+  activeTooltip = tt;
+  activeBtn = btn;
+}
+
+/**
+ * Placement intelligent :
+ *   1. Essaye dessous. Si ça rentre → dessous.
+ *   2. Sinon essaye au-dessus. Si ça rentre → au-dessus.
+ *   3. Sinon prend le côté avec le plus d'espace, cap max-height + scroll interne.
+ *   Horizontal : aligne sur le bouton, clamp aux bords de la fenêtre.
+ *   Le caret suit la position réelle du bouton (toujours pointe dessus).
+ */
+function positionTooltip(tt, btn) {
+  const margin = 8;   // marge vis-à-vis des bords de la fenêtre
+  const gap    = 10;  // espace entre le bouton et le tooltip
+
+  // Reset d'un éventuel précédent positionnement
+  tt.style.maxHeight = "";
+  const innerReset = tt.querySelector(".tooltip-inner");
+  if (innerReset) innerReset.style.maxHeight = "";
+  tt.style.left = "0px";
+  tt.style.top  = "0px";
+
+  const r  = btn.getBoundingClientRect();
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+
+  // Mesure naturelle du tooltip (avant contrainte de hauteur)
+  let tw = tt.offsetWidth;
+  let th = tt.offsetHeight;
+
+  const spaceBelow = vh - r.bottom - margin - gap;
+  const spaceAbove = r.top - margin - gap;
+
+  let placement, top;
+
+  if (th <= spaceBelow) {
+    // Cas 1 : ça rentre dessous
+    placement = "below";
+    top = r.bottom + gap;
+  } else if (th <= spaceAbove) {
+    // Cas 2 : ça rentre au-dessus
+    placement = "above";
+    top = r.top - th - gap;
+  } else {
+    // Cas 3 : on prend le côté avec le plus d'espace et on contraint la hauteur
+    // du contenu interne (scroll) — le container garde overflow:visible pour le caret.
+    const inner   = tt.querySelector(".tooltip-inner");
+    const padding = 32; // 16px haut + 16px bas
+    if (spaceBelow >= spaceAbove) {
+      placement = "below";
+      const maxH = Math.max(120, spaceBelow);
+      inner.style.maxHeight = (maxH - padding) + "px";
+      th  = tt.offsetHeight;
+      top = r.bottom + gap;
+    } else {
+      placement = "above";
+      const maxH = Math.max(120, spaceAbove);
+      inner.style.maxHeight = (maxH - padding) + "px";
+      th  = tt.offsetHeight;
+      top = r.top - th - gap;
+    }
+  }
+
+  // Horizontal : aligné sur le bord gauche du bouton, clampé aux bords de la fenêtre
+  let left = r.left;
+  left = Math.min(left, vw - tw - margin);
+  left = Math.max(margin, left);
+
+  // Caret : garde l'alignement visuel avec le bouton, même si le tooltip a été déplacé
+  // Position X du centre du bouton, relative à l'origine du tooltip.
+  const btnCenterX = r.left + r.width / 2;
+  let caretX = btnCenterX - left - 7;           // 7 = demi-largeur du caret
+  caretX = Math.max(12, Math.min(tw - 19, caretX));
+  tt.style.setProperty("--caret-x", caretX + "px");
+
+  tt.style.left = left + "px";
+  tt.style.top  = Math.max(margin, top) + "px";
+  tt.dataset.placement = placement;
+}
+
+document.addEventListener("click", (e) => {
+  const btn = e.target.closest(".help");
+  if (btn) {
+    e.stopPropagation();
+    if (btn === activeBtn) { closeTooltip(); return; }
+    openTooltip(btn);
+    return;
+  }
+  // Clic extérieur → ferme
+  if (activeTooltip && !activeTooltip.contains(e.target)) closeTooltip();
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { closeTooltip(); closeGuide(); }
+});
+
+window.addEventListener("resize", closeTooltip);
+// Scroll : on ferme seulement si le scroll vient d'en dehors du tooltip,
+// sinon on ne peut pas scroller à l'intérieur quand le contenu est tronqué.
+window.addEventListener("scroll", (e) => {
+  if (activeTooltip && activeTooltip.contains(e.target)) return;
+  closeTooltip();
+}, true);
+
+/* ─── Guide panel ─────────────────────────────────────────────────────── */
+
+function renderGuide(key) {
+  const g = PAGE_GUIDES[key];
+  if (!g) return;
+  document.getElementById("guidePageTitle").textContent = g.titre;
+  document.getElementById("guideBody").innerHTML = `
+    <section class="gs">
+      <div class="gs-title"><span class="num">1</span> Objectif de la page</div>
+      <div class="gs-body">${g.objectif}</div>
+    </section>
+    <section class="gs">
+      <div class="gs-title"><span class="num">2</span> Termes clés</div>
+      <div class="gs-body">
+        ${g.termes.map(t => `
+          <div class="term">
+            <span class="term-tag">${t.tag}</span>
+            <span class="term-def">${t.def}</span>
+          </div>
+        `).join("")}
+      </div>
+    </section>
+    <section class="gs">
+      <div class="gs-title"><span class="num">3</span> Quand agir</div>
+      <div class="gs-body">
+        ${g.quandAgir.map(a => `
+          <div class="alert">
+            <div class="trigger">⚠ ${a.trigger}</div>
+            <div class="action">→ ${a.action}</div>
+          </div>
+        `).join("")}
+      </div>
+    </section>
+  `;
+}
+
+function openGuide() {
+  closeTooltip();
+  renderGuide("dashboard");
+  document.getElementById("guideOverlay").classList.add("open");
+  document.getElementById("guidePanel").classList.add("open");
+  document.getElementById("guidePanel").setAttribute("aria-hidden", "false");
+}
+function closeGuide() {
+  document.getElementById("guideOverlay").classList.remove("open");
+  document.getElementById("guidePanel").classList.remove("open");
+  document.getElementById("guidePanel").setAttribute("aria-hidden", "true");
+}
+
+document.getElementById("openGuide").addEventListener("click", openGuide);
+document.getElementById("closeGuide").addEventListener("click", closeGuide);
+document.getElementById("guideOverlay").addEventListener("click", closeGuide);
+</script>
+</body>
+</html>

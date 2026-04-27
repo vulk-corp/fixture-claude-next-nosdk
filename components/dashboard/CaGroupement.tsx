@@ -2,6 +2,8 @@ import { Clock } from "lucide-react";
 import type { SparkBar } from "@/lib/data/types";
 import { fmtK, fmtPct } from "@/lib/data/calculations";
 import { cn } from "@/lib/utils";
+import HelpButton from "@/components/help/HelpButton";
+import { DASHBOARD_KPIS } from "@/lib/help/dashboard";
 
 interface CaGroupementProps {
   semaine: number;
@@ -21,8 +23,9 @@ export default function CaGroupement({ semaine, ca2026, ca2025, evolGrp, sparkli
 
       {/* CA principal */}
       <div className="flex flex-col gap-0.5">
-        <span className="text-[11px] font-semibold uppercase tracking-label text-text-dim">
+        <span className="text-[11px] font-semibold uppercase tracking-label text-text-dim inline-flex items-center">
           CA Groupement S{semaine}
+          <HelpButton def={DASHBOARD_KPIS.caGroupement} />
         </span>
         <span className="text-[30px] font-bold tracking-[-0.03em] tabular-nums text-text-primary">
           {fmtK(ca2026)}
@@ -37,6 +40,7 @@ export default function CaGroupement({ semaine, ca2026, ca2025, evolGrp, sparkli
         <div className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-label text-text-dim">
           <Clock className="w-3 h-3" />
           vs meme semaine A-1
+          <HelpButton def={DASHBOARD_KPIS.deltaA1} />
         </div>
 
         <div className="flex items-center gap-2">
@@ -81,8 +85,9 @@ export default function CaGroupement({ semaine, ca2026, ca2025, evolGrp, sparkli
 
       {/* Sparkline */}
       <div className="ml-auto flex flex-col items-end gap-1.5">
-        <span className="text-[10px] font-semibold uppercase tracking-label text-text-dim self-start">
+        <span className="text-[10px] font-semibold uppercase tracking-label text-text-dim self-start inline-flex items-center">
           Evolution vs A-1
+          <HelpButton def={DASHBOARD_KPIS.sparkline} />
         </span>
         <div className="flex items-end gap-1.5 h-16">
           {sparkline.map((bar) => {

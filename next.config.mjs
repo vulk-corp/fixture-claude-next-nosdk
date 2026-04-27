@@ -66,6 +66,15 @@ const securityHeaders = [
 ];
 
 const nextConfig = {
+  // Tree-shaking agressif sur lucide-react (33 fichiers l'importent).
+  // Sans cette option, chaque "use client" qui fait `import { Icon } from "lucide-react"`
+  // peut tirer l'ensemble du pack d'icônes (~450 KB) dans le bundle client.
+  // Avec optimizePackageImports, Next.js transforme les named imports en sub-path
+  // imports au build → seule l'icône importée est incluse.
+  // Docs : https://nextjs.org/docs/app/api-reference/next-config-js/optimizePackageImports
+  experimental: {
+    optimizePackageImports: ["lucide-react"],
+  },
   async headers() {
     return [
       {

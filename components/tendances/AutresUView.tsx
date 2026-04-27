@@ -21,6 +21,9 @@ import ConfirmRetirerModal from "./ConfirmRetirerModal";
 import DataFreshnessBadge from "@/components/shared/DataFreshnessBadge";
 import type { FreshnessState } from "@/lib/data/freshness";
 import { cn } from "@/lib/utils";
+import HelpButton from "@/components/help/HelpButton";
+import PageGuide from "@/components/help/PageGuide";
+import { AUTRES_U_KPIS, AUTRES_U_GUIDE } from "@/lib/help/autres-u";
 
 // ─── Types filtres ────────────────────────────────────────────────────────────
 type FilterPerf   = 'all' | 'hausse' | 'baisse';
@@ -363,6 +366,7 @@ export default function AutresUView({ data: initialData, weeks, dateRange, fresh
           <DataFreshnessBadge state={freshness} canImport={canImport} />
         </div>
         <div className="flex items-center gap-2">
+          <PageGuide guide={AUTRES_U_GUIDE} />
           {/* Toggle Tableau / Rayons */}
           <div className="flex items-center rounded-[9px] border border-border bg-surface overflow-hidden h-10">
             <button
@@ -405,6 +409,7 @@ export default function AutresUView({ data: initialData, weeks, dateRange, fresh
           count={nbSurperf}
           destLabel="≥ 2 semaines"
           icon={TrendingUp}
+          helpDef={AUTRES_U_KPIS.surperformances}
         />
       </div>
 
@@ -529,18 +534,19 @@ function VueTableau({
         className="grid border-b border-border bg-background-alt"
         style={{ gridTemplateColumns: '150px minmax(210px, 1fr) 120px 80px 110px 95px 120px 95px', padding: '9px 24px' }}
       >
-        {[
+        {([
           { label: "Magasin", cls: "" },
           { label: "Famille de caisses", cls: "pr-4" },
-          { label: "Signal", cls: "" },
-          { label: "Durée", cls: "" },
-          { label: "Écart groupe", cls: "" },
+          { label: "Signal", cls: "", helpKey: "colSignal" as const },
+          { label: "Durée", cls: "", helpKey: "colDuree" as const },
+          { label: "Écart groupe", cls: "", helpKey: "colEcartGroupe" as const },
           { label: "Évol. %", cls: "" },
           { label: "Évol. €", cls: "" },
           { label: "", cls: "" },
-        ].map((h, i) => (
-          <div key={h.label || `actions-${i}`} className={cn("text-[10.5px] font-semibold text-text-dim uppercase tracking-label truncate", h.cls)}>
+        ]).map((h, i) => (
+          <div key={h.label || `actions-${i}`} className={cn("text-[10.5px] font-semibold text-text-dim uppercase tracking-label truncate inline-flex items-center", h.cls)}>
             {h.label}
+            {h.helpKey && <HelpButton def={AUTRES_U_KPIS[h.helpKey]} size="sm" />}
           </div>
         ))}
       </div>

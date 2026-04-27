@@ -1,48 +1,33 @@
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
-import { createClient as createAdminClient } from "@supabase/supabase-js";
+import { getCurrentUser } from "@/lib/auth/current-user";
 import Sidebar from "@/components/layout/Sidebar";
 
-export const dynamic = "force-dynamic";
-
-function getAdminClient() {
-  return createAdminClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    { auth: { autoRefreshToken: false, persistSession: false } }
-  );
-}
+// Note : pas de `force-dynamic` — le layout est déjà dynamique de facto parce
+// qu'il lit les cookies (via Supabase). Retirer `force-dynamic` permet à Next.js
+// d'appliquer sa stratégie de "partial rendering" : sur une navigation vers une
+// page enfant, le layout n'est pas forcément ré-exécuté si ses dépendances n'ont
+// pas changé. Combiné à React.cache sur getCurrentUser, ça supprime 1 à 2
+// round-trips Supabase par navigation.
 
 export default async function AppLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const data = await getCurrentUser();
+  if (!data) redirect("/login");
 
-  if (!user) redirect("/login");
-
-  // Utilise le client admin pour bypasser les RLS — sûr car 100% serveur
-  const admin = getAdminClient();
-  const { data: profile } = await admin
-    .from("profiles")
-    .select("nom, prenom, role, actif")
-    .eq("id", user.id)
-    .single();
-
+  const { user, profile } = data;
   // Utilisateur désactivé → retour login
-  if (profile?.actif === false) redirect("/login");
+  if (!profile.actif) redirect("/login");
 
   return (
     <div className="flex h-screen bg-background overflow-hidden">
       <Sidebar
         userEmail={user.email ?? ""}
-        userNom={profile?.nom ?? null}
-        userPrenom={profile?.prenom ?? null}
-        userRole={profile?.role ?? "directeur"}
+        userNom={profile.nom}
+        userPrenom={profile.prenom}
+        userRole={profile.role}
       />
       <main className="flex-1 overflow-y-auto">
         <div className="p-6 max-w-screen-xl mx-auto">{children}</div>
