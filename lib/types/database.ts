@@ -401,7 +401,14 @@ export interface Database {
         Relationships: [];
       };
     };
-    Functions: Record<string, never>;
+    Functions: {
+      // Toggle l'opt-in digest hebdo de l'user authentifié.
+      // RPC SECURITY DEFINER (cf. migration 012). Lève si auth.uid() est NULL.
+      update_my_email_preferences: {
+        Args: { p_weekly_digest: boolean };
+        Returns: boolean;
+      };
+    };
     Enums: {
       role: Role;
     };
