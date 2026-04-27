@@ -1,4 +1,3 @@
-import { Suspense } from "react";
 import { getAllCaData } from "@/lib/data/ca-repository";
 import {
   getWeeks2026,
@@ -116,13 +115,16 @@ export default async function DashboardPage({ searchParams }: PageProps) {
         </div>
         <div className="flex items-center gap-2.5">
           <PageGuide guide={DASHBOARD_GUIDE} />
-          <Suspense fallback={<div className="w-[260px] h-10 bg-border animate-pulse rounded-[9px]" />}>
-            <WeekPicker
-              weeks={weeks}
-              selectedWeek={safeWeek}
-              dateRange={dateRange}
-            />
-          </Suspense>
+          {/* Pas de <Suspense> autour du WeekPicker : la page est déjà
+              dynamique (cookies Supabase via le layout), donc l'opt-out
+              de useSearchParams() n'a pas d'effet. Le Suspense créait
+              juste une frontière de streaming → 2 RSC payloads au lieu
+              d'1 sur chaque navigation. */}
+          <WeekPicker
+            weeks={weeks}
+            selectedWeek={safeWeek}
+            dateRange={dateRange}
+          />
         </div>
       </div>
 
