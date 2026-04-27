@@ -11,8 +11,16 @@ function getServiceClient() {
   );
 }
 
-// ─── Fetch paginé de toutes les lignes ca_data ────────────────────────────────
-const PAGE_SIZE = 1000;
+// ─── Fetch paginé depuis la vue matérialisée v_ca_aggregated ─────────────────
+// Cette vue est rafraîchie à chaque import (cf. commit_ca_upload). Elle expose
+// les colonnes déjà dans le format CaRow (filiere/secteur/famille en codes
+// texte, pas en IDs), ce qui évite les jointures PostgREST et réduit le
+// payload d'~60% par rapport à ca_data brut.
+//
+// PAGE_SIZE à 10 000 : on couvre le volume actuel (~10 000 lignes) en UNE seule
+// requête au lieu de 10 paginées de 1000. Si la table grossit, la boucle prend
+// le relais automatiquement.
+const PAGE_SIZE = 10_000;
 
 async function fetchAllCaData(): Promise<CaRow[]> {
   const supabase = getServiceClient();
@@ -21,17 +29,8 @@ async function fetchAllCaData(): Promise<CaRow[]> {
 
   while (true) {
     const { data, error } = await supabase
-      .from('ca_data')
-      .select(`
-        annee,
-        semaine,
-        date_debut,
-        magasin,
-        ca,
-        filieres!filiere_id ( code ),
-        secteurs!secteur_id ( code ),
-        familles_caisse!famille_caisse_id ( code )
-      `)
+      .from('v_ca_aggregated')
+      .select('annee, semaine, date_debut, magasin, filiere, secteur, famille_caisse, ca')
       .order('annee')
       .order('semaine')
       .range(from, from + PAGE_SIZE - 1);
@@ -45,9 +44,9 @@ async function fetchAllCaData(): Promise<CaRow[]> {
         semaine: r.semaine as number,
         date_debut: String(r.date_debut),
         magasin: r.magasin as string,
-        filiere: (r.filieres as unknown as { code: string } | null)?.code ?? null,
-        secteur: (r.secteurs as unknown as { code: string } | null)?.code ?? null,
-        famille_caisse: (r.familles_caisse as unknown as { code: string } | null)?.code ?? null,
+        filiere: (r.filiere as string | null) ?? null,
+        secteur: (r.secteur as string | null) ?? null,
+        famille_caisse: (r.famille_caisse as string | null) ?? null,
         ca: Number(r.ca),
       });
     }
