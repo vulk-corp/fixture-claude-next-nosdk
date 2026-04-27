@@ -18,6 +18,8 @@ import KpiCard from "@/components/dashboard/KpiCard";
 import CaGroupement from "@/components/dashboard/CaGroupement";
 import MagasinsTable, { type MagasinActivity } from "@/components/dashboard/MagasinsTable";
 import DataFreshnessBadge from "@/components/shared/DataFreshnessBadge";
+import PageGuide from "@/components/help/PageGuide";
+import { DASHBOARD_KPIS, DASHBOARD_GUIDE } from "@/lib/help/dashboard";
 
 interface PageProps {
   searchParams: Promise<{ semaine?: string }>;
@@ -112,13 +114,16 @@ export default async function DashboardPage({ searchParams }: PageProps) {
           </h1>
           <DataFreshnessBadge state={freshness} canImport={canImport} />
         </div>
-        <Suspense fallback={<div className="w-[260px] h-10 bg-border animate-pulse rounded-[9px]" />}>
-          <WeekPicker
-            weeks={weeks}
-            selectedWeek={safeWeek}
-            dateRange={dateRange}
-          />
-        </Suspense>
+        <div className="flex items-center gap-2.5">
+          <PageGuide guide={DASHBOARD_GUIDE} />
+          <Suspense fallback={<div className="w-[260px] h-10 bg-border animate-pulse rounded-[9px]" />}>
+            <WeekPicker
+              weeks={weeks}
+              selectedWeek={safeWeek}
+              dateRange={dateRange}
+            />
+          </Suspense>
+        </div>
       </div>
 
       {/* ── KPI cards ───────────────────────────────────────────────────────
@@ -137,6 +142,7 @@ export default async function DashboardPage({ searchParams }: PageProps) {
             subtitle={scopeLabel}
             destLabel="Tendances"
             destHref={`/tendances?semaine=${safeWeek}&filtre=baisse`}
+            helpDef={DASHBOARD_KPIS.tendancesBaisse}
           />
           <KpiCard
             variant="brand"
@@ -145,6 +151,7 @@ export default async function DashboardPage({ searchParams }: PageProps) {
             subtitle={scopeLabel}
             destLabel="Suivi"
             destHref="/suivi"
+            helpDef={DASHBOARD_KPIS.tachesSuivies}
           />
         </div>
 
@@ -159,6 +166,7 @@ export default async function DashboardPage({ searchParams }: PageProps) {
           subtitle="benchmark externe"
           destLabel="Autres U"
           destHref={`/tendances/autres-u?semaine=${safeWeek}`}
+          helpDef={DASHBOARD_KPIS.benchmarkAutresU}
         />
       </div>
 

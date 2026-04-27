@@ -3,6 +3,10 @@ import { createClient } from '@/lib/supabase/server';
 import { createClient as createAdminClient } from '@supabase/supabase-js';
 import { CalendarCheck2, Clock, Database, Sparkles } from 'lucide-react';
 import ImportsClient from '@/components/imports/ImportsClient';
+import HelpButton from '@/components/help/HelpButton';
+import PageGuide from '@/components/help/PageGuide';
+import { ADMIN_IMPORTS_KPIS, ADMIN_IMPORTS_GUIDE } from '@/lib/help/admin-imports';
+import type { KpiDef } from '@/lib/help/types';
 
 export const dynamic = 'force-dynamic';
 
@@ -109,6 +113,7 @@ export default async function ImportsPage() {
         <h1 className="text-2xl font-bold tracking-tight text-text-primary">
           Importer des données
         </h1>
+        <PageGuide guide={ADMIN_IMPORTS_GUIDE} />
       </div>
 
       {/* KPI Cards */}
@@ -118,6 +123,7 @@ export default async function ImportsPage() {
           value={String(nbSemaines ?? 0)}
           accent="brand"
           icon={<CalendarCheck2 className="w-[18px] h-[18px]" />}
+          helpDef={ADMIN_IMPORTS_KPIS.semainesImportees}
         />
         <KpiCard
           label="Dernier import"
@@ -129,12 +135,14 @@ export default async function ImportsPage() {
           sub={dernierImportAuteur ?? (dernierUpload ? 'Auteur inconnu' : 'Aucun import')}
           accent="info"
           icon={<Clock className="w-[18px] h-[18px]" />}
+          helpDef={ADMIN_IMPORTS_KPIS.dernierImport}
         />
         <KpiCard
           label="Lignes de CA en base"
           value={(nbRowsCa ?? 0).toLocaleString('fr-FR')}
           accent="success"
           icon={<Database className="w-[18px] h-[18px]" />}
+          helpDef={ADMIN_IMPORTS_KPIS.lignesEnBase}
         />
         <KpiCard
           label="Familles auto-créées"
@@ -142,6 +150,7 @@ export default async function ImportsPage() {
           sub={(nbFamillesAuto ?? 0) > 0 ? 'À vérifier dans les familles' : 'Rien à valider'}
           accent="warning"
           icon={<Sparkles className="w-[18px] h-[18px]" />}
+          helpDef={ADMIN_IMPORTS_KPIS.famillesAuto}
         />
       </div>
 
@@ -169,20 +178,23 @@ function KpiCard({
   sub,
   accent,
   icon,
+  helpDef,
 }: {
   label: string;
   value: string;
   sub?: string;
   accent: Accent;
   icon: React.ReactNode;
+  helpDef?: KpiDef;
 }) {
   const s = ACCENT_STYLES[accent];
   return (
     <div className="bg-surface border border-border rounded-xl px-6 py-5 relative overflow-hidden">
       <div className={`absolute left-0 inset-y-0 w-1 rounded-l-xl ${s.barBg}`} />
       <div className="flex items-center justify-between mb-3.5">
-        <span className="text-[11px] font-semibold text-text-muted uppercase tracking-[0.07em]">
+        <span className="text-[11px] font-semibold text-text-muted uppercase tracking-[0.07em] inline-flex items-center">
           {label}
+          {helpDef && <HelpButton def={helpDef} />}
         </span>
       </div>
       <div className="flex items-end justify-between">

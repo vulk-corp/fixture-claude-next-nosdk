@@ -19,6 +19,9 @@ import DataFreshnessBadge from "@/components/shared/DataFreshnessBadge";
 import type { FreshnessState } from "@/lib/data/freshness";
 import { formatMagasin } from "@/lib/data/tendancesCalculations";
 import { cn } from "@/lib/utils";
+import HelpButton from "@/components/help/HelpButton";
+import PageGuide from "@/components/help/PageGuide";
+import { SUIVI_KPIS, SUIVI_GUIDE } from "@/lib/help/suivi";
 
 // ─── Statut config ────────────────────────────────────────────────────────────
 const STATUT_CFG: Record<SuiviStatut, {
@@ -296,9 +299,12 @@ export default function SuiviView({ weeks, selectedWeek, dateRange, freshness, c
           <h1 className="text-[22px] font-bold tracking-[-0.03em] text-text-primary">Suivi</h1>
           <DataFreshnessBadge state={freshness} canImport={canImport} />
         </div>
-        <Suspense fallback={<div className="w-[260px] h-10 bg-border animate-pulse rounded-[9px]" />}>
-          <WeekPicker weeks={weeks} selectedWeek={selectedWeek} dateRange={dateRange} basePath="/suivi" />
-        </Suspense>
+        <div className="flex items-center gap-2.5">
+          <PageGuide guide={SUIVI_GUIDE} />
+          <Suspense fallback={<div className="w-[260px] h-10 bg-border animate-pulse rounded-[9px]" />}>
+            <WeekPicker weeks={weeks} selectedWeek={selectedWeek} dateRange={dateRange} basePath="/suivi" />
+          </Suspense>
+        </div>
       </div>
 
       {/* ── KPI Cards ─────────────────────────────────────────────────────── */}
@@ -310,6 +316,7 @@ export default function SuiviView({ weeks, selectedWeek, dateRange, freshness, c
           destLabel="Filtrer"
           icon={Clock}
           onClick={() => setFilterStatut(filterStatut === "en_attente" ? "tous" : "en_attente")}
+          helpDef={SUIVI_KPIS.enAttente}
         />
         <KpiCard
           variant="info"
@@ -318,6 +325,7 @@ export default function SuiviView({ weeks, selectedWeek, dateRange, freshness, c
           destLabel="Filtrer"
           icon={Play}
           onClick={() => setFilterStatut(filterStatut === "en_cours" ? "tous" : "en_cours")}
+          helpDef={SUIVI_KPIS.enCours}
         />
         <KpiCard
           variant="success"
@@ -326,6 +334,7 @@ export default function SuiviView({ weeks, selectedWeek, dateRange, freshness, c
           destLabel="Filtrer"
           icon={CheckCircle2}
           onClick={() => setFilterStatut(filterStatut === "resolu" ? "tous" : "resolu")}
+          helpDef={SUIVI_KPIS.resolu}
         />
       </div>
 
@@ -374,21 +383,22 @@ export default function SuiviView({ weeks, selectedWeek, dateRange, freshness, c
           className="grid border-b border-border bg-background-alt"
           style={{ gridTemplateColumns: GRID, padding: "9px 24px" }}
         >
-          {[
+          {([
             { label: "Magasin", cls: "" },
             { label: "Famille de caisses", cls: "pr-4" },
-            { label: "Signal", cls: "" },
-            { label: "Durée", cls: "" },
-            { label: "Statut", cls: "" },
-            { label: "Responsable", cls: "" },
+            { label: "Signal", cls: "", helpKey: "colSignal" as const },
+            { label: "Durée", cls: "", helpKey: "colDuree" as const },
+            { label: "Statut", cls: "", helpKey: "colStatut" as const },
+            { label: "Responsable", cls: "", helpKey: "colResponsable" as const },
             { label: "Dernière modif.", cls: "" },
             { label: "", cls: "" },
-          ].map((h, i) => (
+          ]).map((h, i) => (
             <div
               key={h.label || `actions-${i}`}
-              className={cn("text-[10.5px] font-semibold text-text-dim uppercase tracking-label truncate", h.cls)}
+              className={cn("text-[10.5px] font-semibold text-text-dim uppercase tracking-label truncate inline-flex items-center", h.cls)}
             >
               {h.label}
+              {h.helpKey && <HelpButton def={SUIVI_KPIS[h.helpKey]} size="sm" />}
             </div>
           ))}
         </div>

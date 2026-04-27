@@ -21,6 +21,9 @@ import ConfirmRetirerModal from "./ConfirmRetirerModal";
 import DataFreshnessBadge from "@/components/shared/DataFreshnessBadge";
 import type { FreshnessState } from "@/lib/data/freshness";
 import { cn } from "@/lib/utils";
+import HelpButton from "@/components/help/HelpButton";
+import PageGuide from "@/components/help/PageGuide";
+import { TENDANCES_KPIS, TENDANCES_GUIDE } from "@/lib/help/tendances";
 
 // ─── Types filtres ────────────────────────────────────────────────────────────
 type FilterPerf   = 'all' | 'baisse' | 'hausse';
@@ -343,6 +346,7 @@ export default function TendancesView({
           <DataFreshnessBadge state={freshness} canImport={canImport} />
         </div>
         <div className="flex items-center gap-2">
+          <PageGuide guide={TENDANCES_GUIDE} />
           <button
             onClick={() => setShowMethodo(true)}
             className="flex items-center gap-1.5 h-10 px-4 rounded-[9px] text-[13px] font-medium
@@ -370,6 +374,7 @@ export default function TendancesView({
           destLabel="Cette semaine"
           icon={TrendingDown}
           onClick={() => { setFilterSignal(filterSignal === 'court' ? 'all' : 'court'); }}
+          helpDef={TENDANCES_KPIS.tendancesCourtes}
         />
         <KpiCard
           variant="warning"
@@ -378,6 +383,7 @@ export default function TendancesView({
           destLabel="≥ 4 semaines"
           icon={TrendingUp}
           onClick={() => { setFilterSignal(filterSignal === 'long' ? 'all' : 'long'); }}
+          helpDef={TENDANCES_KPIS.tendancesLongues}
         />
       </div>
 
@@ -482,21 +488,22 @@ export default function TendancesView({
           className="grid border-b border-border bg-background-alt"
           style={{ gridTemplateColumns: '150px minmax(210px, 1fr) 120px 80px 110px 95px 120px 95px', padding: '9px 24px' }}
         >
-          {[
+          {([
             { label: "Magasin", cls: "" },
             { label: "Famille de caisses", cls: "pr-4" },
-            { label: "Signal", cls: "" },
-            { label: "Durée", cls: "" },
-            { label: "Écart groupe", cls: "" },
+            { label: "Signal", cls: "", helpKey: "colSignal" as const },
+            { label: "Durée", cls: "", helpKey: "colDuree" as const },
+            { label: "Écart groupe", cls: "", helpKey: "colEcartGroupe" as const },
             { label: "Évol. %", cls: "" },
             { label: "Évol. €", cls: "" },
             { label: "", cls: "" },
-          ].map((h, i) => (
+          ]).map((h, i) => (
             <div
               key={h.label || `actions-${i}`}
-              className={cn("text-[10.5px] font-semibold text-text-dim uppercase tracking-label truncate", h.cls)}
+              className={cn("text-[10.5px] font-semibold text-text-dim uppercase tracking-label truncate inline-flex items-center", h.cls)}
             >
               {h.label}
+              {h.helpKey && <HelpButton def={TENDANCES_KPIS[h.helpKey]} size="sm" />}
             </div>
           ))}
         </div>
