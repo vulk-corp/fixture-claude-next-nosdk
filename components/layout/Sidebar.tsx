@@ -15,6 +15,7 @@ import {
   Globe,
   LogOut,
   Upload,
+  Mail,
 } from "lucide-react";
 
 // Utilise le token Tailwind via la classe — la constante n'est gardee que pour l'attribut style
@@ -176,6 +177,7 @@ export default function Sidebar({
               {isAdmin && (
                 <>
                   <NavLink href="/administration/magasins" label="Gérer les magasins" icon={Store} />
+                  <NavLink href="/administration/emails" label="Notifications email" icon={Mail} />
                   <NavLink href="/parametres" label="Gérer les seuils" icon={Settings} exact />
                 </>
               )}
@@ -186,7 +188,10 @@ export default function Sidebar({
 
       {/* User + Logout */}
       <div className="px-3 py-4 border-t border-white/10">
-        <div className="flex items-center gap-2.5 px-3 py-2 mb-1">
+        <Link
+          href="/compte"
+          className="flex items-center gap-2.5 px-3 py-2 mb-1 rounded-lg hover:bg-white/10 transition-colors"
+        >
           <div className="w-7 h-7 rounded-full bg-white/20 flex items-center justify-center shrink-0">
             <span className="text-white text-xs font-semibold">{initials}</span>
           </div>
@@ -194,7 +199,7 @@ export default function Sidebar({
             <div className="text-white text-xs font-medium truncate">{displayName}</div>
             <div className="text-white/50 text-xs truncate">{userEmail}</div>
           </div>
-        </div>
+        </Link>
 
         <button
           onClick={handleLogout}

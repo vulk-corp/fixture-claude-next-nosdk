@@ -131,12 +131,45 @@ export async function commitImportAction(
   }
 
   const admin = getAdminClient();
-  return commitValidatedFile(input.parsed, input.report, admin, {
+  const result = await commitValidatedFile(input.parsed, input.report, admin, {
     annee: input.annee,
     semaine: input.semaine,
     userId,
     fichier: input.fichier,
   });
+
+  // ── Trigger digest hebdomadaire (fire-and-forget, ne bloque pas la réponse).
+  //    Respecte le master switch (settings.weekly_digest_enabled). Si OFF, no-op.
+  //    Erreurs catch silencieusement → l'ingestion reste un succès même si
+  //    l'envoi email échoue (séparation des préoccupations).
+  triggerDigestAfterIngestion(input.semaine, input.annee).catch((e) => {
+    console.error("[imports] digest trigger failed (non-bloquant):", e);
+  });
+
+  return result;
+}
+
+/** Helper : déclenche l'envoi des digests, isolé pour clarté (et test). */
+async function triggerDigestAfterIngestion(semaine: number, annee: number): Promise<void> {
+  // Import dynamique pour éviter d'embarquer Resend dans le bundle si on
+  // n'arrive jamais ici (et de casser les autres actions si la lib Resend
+  // n'est pas installée en local).
+  const { sendWeeklyDigests } = await import("@/lib/email/orchestrator");
+  const baseUrl =
+    process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, "") ??
+    (process.env.VERCEL_ENV === "production"
+      ? "https://zyouane.fr"
+      : process.env.VERCEL_ENV === "preview"
+      ? "https://preprod.zyouane.fr"
+      : process.env.VERCEL_URL
+      ? `https://${process.env.VERCEL_URL}`
+      : "http://localhost:3000");
+
+  const result = await sendWeeklyDigests({ semaine, annee, baseUrl });
+  console.info(
+    `[imports] digest semaine ${semaine}/${annee} : ${result.sent} envoyé(s), ${result.skipped} skip, ${result.failed} échec`,
+    result.reason ? `(reason: ${result.reason})` : "",
+  );
 }
 
 // ─── Action 3 : mapMagasinUperf ─────────────────────────────────────────────
