@@ -1,4 +1,3 @@
-import './bworlds-init';
 import type { Metadata } from "next";
 import { Toaster } from "sonner";
 import "./globals.css";
