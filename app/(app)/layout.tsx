@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import Sidebar from "@/components/layout/Sidebar";
+import { PostHogIdentify } from "@/components/posthog-identify";
 
 // Note : pas de `force-dynamic` — le layout est déjà dynamique de facto parce
 // qu'il lit les cookies (via Supabase). Retirer `force-dynamic` permet à Next.js
@@ -23,6 +24,16 @@ export default async function AppLayout({
 
   return (
     <div className="flex h-screen bg-background overflow-hidden">
+      {/* Identifie le user dans PostHog côté client une fois qu'on a son
+          profil côté serveur. Pas de gating : si PostHog n'est pas init
+          (clé absente, ad-blocker), le composant no-op. */}
+      <PostHogIdentify
+        userId={user.id}
+        email={user.email ?? null}
+        role={profile.role}
+        prenom={profile.prenom}
+        nom={profile.nom}
+      />
       <Sidebar
         userEmail={user.email ?? ""}
         userNom={profile.nom}

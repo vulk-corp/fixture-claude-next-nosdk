@@ -75,6 +75,39 @@ const nextConfig = {
   experimental: {
     optimizePackageImports: ["lucide-react"],
   },
+  // PostHog : indispensable pour que les rewrites /ingest/* fonctionnent.
+  // Sans ça, Next.js peut rediriger /ingest/decide → /ingest/decide/ (ou
+  // l'inverse) et casser les requêtes PostHog (qui n'aiment pas les 308).
+  skipTrailingSlashRedirect: true,
+  async rewrites() {
+    return [
+      // PostHog reverse-proxy.
+      //
+      // Pourquoi : ~50% des requêtes vers *.posthog.com sont bloquées par les
+      // ad-blockers (uBlock, Brave Shields, AdGuard). Le reverse proxy fait
+      // passer toutes les requêtes pour du first-party → bypass complet et
+      // pas de modification CSP nécessaire (tout reste en `self`).
+      //
+      // Les 3 routes correspondent à la séparation PostHog Cloud EU :
+      //   - /ingest/static/* → assets (bundle posthog-js, web workers)
+      //   - /ingest/decide   → endpoint feature flags / config
+      //   - /ingest/*        → ingestion events + capture batch
+      //
+      // Docs : https://posthog.com/docs/advanced/proxy/nextjs
+      {
+        source: "/ingest/static/:path*",
+        destination: "https://eu-assets.i.posthog.com/static/:path*",
+      },
+      {
+        source: "/ingest/decide",
+        destination: "https://eu.i.posthog.com/decide",
+      },
+      {
+        source: "/ingest/:path*",
+        destination: "https://eu.i.posthog.com/:path*",
+      },
+    ];
+  },
   async headers() {
     return [
       {
