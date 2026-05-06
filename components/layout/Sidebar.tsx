@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn, getInitials, getDisplayName } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
+import posthog from "posthog-js";
 import type { Role } from "@/lib/types/database";
 import {
   LayoutDashboard,
@@ -42,6 +43,10 @@ export default function Sidebar({
   const canUpload = userRole === "admin" || userRole === "uploader";
 
   async function handleLogout() {
+    // Reset PostHog AVANT le redirect : sinon les events qui pourraient
+    // partir entre signOut et le reload seraient encore attribués à
+    // l'ancien distinct_id. reset() vide aussi le sessionId côté client.
+    posthog.reset();
     await supabase.auth.signOut();
     window.location.href = "/login";
   }
