@@ -23,7 +23,8 @@
     "resend": "^4.0.0",
     "sonner": "^2.0.7",
     "tailwind-merge": "^2.6.0",
-    "tailwindcss-animate": "^1.0.7"
+    "tailwindcss-animate": "^1.0.7",
+    "@bworlds/launchkit": "^1"
   },
   "devDependencies": {
     "@types/node": "^20",
