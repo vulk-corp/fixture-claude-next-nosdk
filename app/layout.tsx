@@ -1,5 +1,3 @@
-import { init } from '@bworlds/launchkit';
-init({ buildSlug: 'zyouane-8a76' });
 import type { Metadata } from "next";
 import { Toaster } from "sonner";
 import { PostHogProvider } from "@/components/posthog-provider";
